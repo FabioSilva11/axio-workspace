@@ -1,0 +1,745 @@
+{
+  "descricao": "Provedores e modelos que responderam ao teste \"oi\"",
+  "testado_em": "2026-11-15T03:49:21-04:00",
+  "total_configuracoes_testadas": 708,
+  "total_provedores_respondendo": 53,
+  "provedores": [
+    {
+      "provedor": "Claude Sonned",
+      "provider_id": "custom_claude_sonned",
+      "endpoint": "https://bandelbanget.xyz/v1",
+      "modelo": "auto",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "You are stronger than your excuses.",
+      "latencia_ms": 1316,
+      "chave_api": "https://bandelbanget.xyz/v1",
+      "url_chamada": "https://bandelbanget.xyz/v1/chat/completions"
+    },
+    {
+      "provedor": "claude-sonnet-4.5B",
+      "provider_id": "custom_claude_sonnet_4_5b",
+      "endpoint": "https://bandelbanget.xyz/v1",
+      "modelo": "auto",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Stay hungry, stay foolish.",
+      "latencia_ms": 1217,
+      "chave_api": "sk-qwen-43c2d0fa3a7547cbfba7365b2e91f0c5f73893740fc0c4ac",
+      "url_chamada": "https://bandelbanget.xyz/v1/chat/completions"
+    },
+    {
+      "provedor": "DeepSeek",
+      "provider_id": "deepseek",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "inclusionai/ling-3.2-flash:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n\n         \n{\"id\":\"gen-1794728835-R7AqaOZ21vioPOZXqfkx\",\"object\":\"chat.completion\",\"created\":1794728835,\"model",
+      "latencia_ms": 4283,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "Gemini",
+      "provider_id": "custom_gemini",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "modelo": "gemini-2.5-flash",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Olá! Tudo bem?",
+      "latencia_ms": 854,
+      "chave_api": "AQ.Ab8RN6Lurmvr0Tca1eJPcS0wf-6AdP8Auo4ZsuZrNSUv7AzrmA",
+      "url_chamada": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    },
+    {
+      "provedor": "Gemini",
+      "provider_id": "gemini",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "modelo": "gemini-2.5-flash",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "{\n  \"candidates\": [\n    {\n      \"content\": {\n        \"role\": \"model\"\n      },\n      \"finishReason\": \"MAX_TOKENS\",\n      ",
+      "latencia_ms": 977,
+      "chave_api": "AIzaSyDNNaXNsalS0fY0ZIvAzoQyWniEn1PIU_U",
+      "url_chamada": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    },
+    {
+      "provedor": "Gemini",
+      "provider_id": "gemini",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "openai/gpt-oss-120b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "{\"id\":\"chatcmpl-aad5f0a5-720e-484b-b933-217a4331e1c3\",\"object\":\"chat.completion\",\"created\":1794728844,\"model\":\"openai/gp",
+      "latencia_ms": 495,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Gemini API Key",
+      "provider_id": "custom_gemini_api_key",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "modelo": "gemini-3.1-flash-lite",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Olá! Como posso ajudar você hoje?",
+      "latencia_ms": 12467,
+      "chave_api": "AQ.Ab8RN6JH5MF5Um3Y6F0L01_SQ3gVcIeY1pZd3g0p3OD7QgnqMg",
+      "url_chamada": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
+    },
+    {
+      "provedor": "Greq",
+      "provider_id": "custom_greq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو استفسار، فلا تتردد في طرحه. ",
+      "latencia_ms": 468,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Gret",
+      "provider_id": "custom_gret",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك أسئلة أو تحتاج إلى معلومات حول موضوع معين، لا تتردد في طرحها. ",
+      "latencia_ms": 499,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Griq",
+      "provider_id": "custom_griq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hello! How يمكنني مساعدتك اليوم؟ إذا كان لديك أي سؤال أو استفسار، لا تتردد في طرحه. ",
+      "latencia_ms": 511,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hello! How يمكنني مساعدتك اليوم؟ إذا كان لديك أي سؤال أو استفسار، لا تتردد في طرحه. ",
+      "latencia_ms": 504,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك أسئلة أو استفسارات حول موضوعات مختلفة، فلا تتردد في طرحها. إذا كنت تحتاج ",
+      "latencia_ms": 524,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك أسئلة أو استفسارات حول مواضيع مختلفة، يرجى طرحها وسأكون سعيدًا لتقديم الم",
+      "latencia_ms": 543,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! إذا كنت بحاجة إلى مساعدة أو لديك سؤال تود طرحه، يرجى إفادتي كيف يمكنني مساعدتك اليوم. سأكون سعيدًا لتقديم المعلو",
+      "latencia_ms": 470,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحباً! كيف يمكنني مساعدتك اليوم? إذا كان لديك سؤال أو تحتاج إلى معلومات حول موضوع معين، لا تتردد في طرحه. ",
+      "latencia_ms": 496,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، لا تتردد في طرحه. ",
+      "latencia_ms": 480,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك أي سؤال أو استفسار، لا تتردد في طرحه. ",
+      "latencia_ms": 519,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، لا تتردد في طرحه. ",
+      "latencia_ms": 493,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، يرجى طرحه. ",
+      "latencia_ms": 500,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! إذا كنت بحاجة إلى مساعدة أو لديك سؤال تود طرحه، يرجى تقديمه وسأكون سعيدًا لمساعدتك. إذا كنت تستخدم هذه الرسالة ب",
+      "latencia_ms": 503,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو تحتاج إلى معلومات حول موضوع معين، يرجى أخبرني. وأنا سعيد لمساعدتك",
+      "latencia_ms": 476,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو استفسار، لا تتردد في طرحه. ",
+      "latencia_ms": 470,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! إذا كان لديك سؤال أو استفسار، يرجى طرحه وسأكون سعيدًا بمساعدتك. إذا أردت دردشة بسيطة، لا تتردد في التفضّل. ",
+      "latencia_ms": 495,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم? إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، يرجى طرحه وسأكون سعيدًا لمساعدت",
+      "latencia_ms": 476,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، فلا تتردد في طرحه. ",
+      "latencia_ms": 483,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو تحتاج إلى معلومات عن موضوع معين، لا تتردد في طرحه. ",
+      "latencia_ms": 508,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو استفسار، فلا تتردد في طرحه. يشرفي أن أقدم المعلومات والمساعدة اللا",
+      "latencia_ms": 492,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "openai/gpt-oss-20b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728845-aiElBC2ZtaBQ2ntyOj5Q\",\"object\":\"chat.completion\",\"created\":1794728845,\"model\":\"openai/g",
+      "latencia_ms": 1095,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "Groq.",
+      "provider_id": "custom_groq_",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم ؟ إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، please لا تتردد في طرحه. ",
+      "latencia_ms": 486,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "LLM7 (variavel de ambiente)",
+      "provider_id": "llm7_env",
+      "endpoint": "https://api.llm7.io/v1",
+      "modelo": "DeepSeek-V4-Flash-0731",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Oi! Tudo bem? Como posso ajudar? 😊\n \n</response>Oi! Como você está? 😊\n \nPre",
+      "latencia_ms": 1111,
+      "chave_api": "sk-Vb0014qtSa5Fl3QKaROcokcOciQMFgbcWMxUSjU2Q7r3Cyns",
+      "url_chamada": "https://api.llm7.io/v1/chat/completions"
+    },
+    {
+      "provedor": "Mistral",
+      "provider_id": "mistral",
+      "endpoint": "https://api.mistral.ai/v1",
+      "modelo": "codestral-2508",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hola! 😊 ¿En qué puedo ayudarte hoy?",
+      "latencia_ms": 762,
+      "chave_api": "9epGHQCprQEc13b2WpZSpr9kflfwoQgn",
+      "url_chamada": "https://api.mistral.ai/v1/chat/completions"
+    },
+    {
+      "provedor": "Mistral",
+      "provider_id": "mistral",
+      "endpoint": "https://api.mistral.ai/v1",
+      "modelo": "codestral-2508",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hola! 😊 ¿En qué puedo ayudarte hoy?",
+      "latencia_ms": 891,
+      "chave_api": "EbLpMPEWgAjJMzvPIII4L6NxykhF6PNu",
+      "url_chamada": "https://api.mistral.ai/v1/chat/completions"
+    },
+    {
+      "provedor": "Mistral",
+      "provider_id": "mistral",
+      "endpoint": "https://api.mistral.ai/v1",
+      "modelo": "codestral-2508",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\"Oi\" is a casual greeting in Portuguese, similar to \"hi\" or \"hey\" in English. It's commonly used in Brazil and other Por",
+      "latencia_ms": 649,
+      "chave_api": "O7Dhcml563qQHgAVOzvEhDzC3Koe9auj",
+      "url_chamada": "https://api.mistral.ai/v1/chat/completions"
+    },
+    {
+      "provedor": "Mistral",
+      "provider_id": "mistral",
+      "endpoint": "https://api.mistral.ai/v1",
+      "modelo": "codestral-2508",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\"Oi\" is a casual greeting in Portuguese, similar to \"hi\" or \"hey\" in English. It's friendly and commonly used in informa",
+      "latencia_ms": 693,
+      "chave_api": "mstrl_qxIfYKGqFzLNVhsMuGaRthXLE9RzQzpN_0oXWy3",
+      "url_chamada": "https://api.mistral.ai/v1/chat/completions"
+    },
+    {
+      "provedor": "Ollama",
+      "provider_id": "ollama",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "مرحبًا! كيف يمكنني مساعدتك اليوم؟ إذا كان لديك سؤال أو بحاجة إلى معلومات حول موضوع معين، لا تتردد في طرحه. ",
+      "latencia_ms": 491,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenAI",
+      "provider_id": "openai",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "openai/gpt-oss-120b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "{\"id\":\"chatcmpl-492e8a95-8d63-479b-b5bd-6c85ffb9e939\",\"object\":\"chat.completion\",\"created\":1794728851,\"model\":\"openai/gp",
+      "latencia_ms": 510,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenAI",
+      "provider_id": "openai",
+      "endpoint": "https://api.openai.com/v1",
+      "modelo": "gpt-4o-mini",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Oi! Como posso ajudar você hoje?",
+      "latencia_ms": 2190,
+      "chave_api": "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",
+      "url_chamada": "https://api.openai.com/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenAI",
+      "provider_id": "openai",
+      "endpoint": "https://api.groq.com/openai/v1",
+      "modelo": "allam-2-7b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hello! How يمكنني مساعدتك اليوم؟ إذا كان لديك أسئلة أو استفسارات حول موضوع معين، لا تتردد في طرحها. ",
+      "latencia_ms": 480,
+      "chave_api": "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",
+      "url_chamada": "https://api.groq.com/openai/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenAI",
+      "provider_id": "openai",
+      "endpoint": "https://models.github.ai/inference",
+      "modelo": "gpt-4o-mini",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "OK\r\n",
+      "latencia_ms": 656,
+      "chave_api": "sk-272727",
+      "url_chamada": "https://models.github.ai/inference/chat/completions"
+    },
+    {
+      "provedor": "OpenAI-Compatible",
+      "provider_id": "openai_compatible",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "gpt-4o-mini",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Oi! Como posso ajudar você hoje?",
+      "latencia_ms": 1067,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenAI-Compatible",
+      "provider_id": "openai_compatible",
+      "endpoint": "https://inference.dahl.global/v1",
+      "modelo": "MiniMaxAI/MiniMax-M2.7",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "<think>The user just said \"oi\". This seems to be a simple greeting, maybe from Portuguese (\"oi\" means \"hi\"). I should re",
+      "latencia_ms": 2355,
+      "chave_api": "dahl_PtKgnBRzCHqgzbwXxb82LByne6SUm5dTc",
+      "url_chamada": "https://inference.dahl.global/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728825-L3obGe8lg3IJG48FJC0z\",\"object\":\"chat.completion\",\"created\":1794728825,\"model\":\"cohere/n",
+      "latencia_ms": 674,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hey there! How can I",
+      "latencia_ms": 793,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728825-FvNqh7P2RTzOQXwOcG5b\",\"object\":\"chat.completion\",\"created\":1794728825,\"model\":\"cohere/n",
+      "latencia_ms": 871,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Hi there! How can I help",
+      "latencia_ms": 980,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728825-K9PLCLvpYZx9jfwVUIOf\",\"object\":\"chat.completion\",\"created\":1794728825,\"model\":\"cohere/n",
+      "latencia_ms": 1150,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Olá! Como posso ajudar você hoje? 😊",
+      "latencia_ms": 1154,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "cohere/north-mini-code:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728825-dfKpduo1BgrMITYegTiX\",\"object\":\"chat.completion\",\"created\":1794728825,\"model\":\"cohere/n",
+      "latencia_ms": 1187,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "nvidia/nemotron-3.5-lightning:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728826-rPG4gLUQFJ9ewPLiOQnB\",\"object\":\"chat.completion\",\"created\":1794728826,\"model\":\"nvidia/n",
+      "latencia_ms": 882,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Oi! Como posso ajudar?",
+      "latencia_ms": 767,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "aion-labs/aion-rp-llama-3.1-8b",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": " Olá, eu sou o assistente virtual Sam. Estou aqui para ajudar você da melhor forma possível. Sobre o que você quer conve",
+      "latencia_ms": 2760,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "nvidia/nemotron-3.5-lightning:free",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "\n         \n{\"id\":\"gen-1794728832-gcKkWZXxGReeiORzeCtH\",\"object\":\"chat.completion\",\"created\":1794728832,\"model\":\"nvidia/n",
+      "latencia_ms": 800,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "custom_openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "modelo": "gpt-4o-mini",
+      "mensagem_teste": "oi",
+      "resposta_do_modelo": "Oi! Como posso ajudar você hoje?",
+      "latencia_ms": 1037,
+      "chave_api": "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",
+      "url_chamada": "https://openrouter.ai/api/v1/chat/completions"
+    }
+  ],
+  "resumo_por_provedor": [
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "openrouter",
+      "modelos": [
+        "aion-labs/aion-rp-llama-3.1-8b",
+        "cohere/north-mini-code:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "nvidia/nemotron-3.5-lightning:free"
+      ],
+      "total_chaves_respondendo": 11
+    },
+    {
+      "provedor": "OpenAI",
+      "provider_id": "openai",
+      "modelos": [
+        "allam-2-7b",
+        "gpt-4o-mini",
+        "openai/gpt-oss-120b"
+      ],
+      "total_chaves_respondendo": 4
+    },
+    {
+      "provedor": "Gemini",
+      "provider_id": "gemini",
+      "modelos": [
+        "gemini-2.5-flash",
+        "openai/gpt-oss-120b"
+      ],
+      "total_chaves_respondendo": 2
+    },
+    {
+      "provedor": "Groq",
+      "provider_id": "groq",
+      "modelos": [
+        "allam-2-7b",
+        "openai/gpt-oss-20b"
+      ],
+      "total_chaves_respondendo": 18
+    },
+    {
+      "provedor": "OpenAI-Compatible",
+      "provider_id": "openai_compatible",
+      "modelos": [
+        "MiniMaxAI/MiniMax-M2.7",
+        "gpt-4o-mini"
+      ],
+      "total_chaves_respondendo": 2
+    },
+    {
+      "provedor": "Claude Sonned",
+      "provider_id": "custom_claude_sonned",
+      "modelos": [
+        "auto"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "claude-sonnet-4.5B",
+      "provider_id": "custom_claude_sonnet_4_5b",
+      "modelos": [
+        "auto"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "DeepSeek",
+      "provider_id": "deepseek",
+      "modelos": [
+        "inclusionai/ling-3.2-flash:free"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Gemini",
+      "provider_id": "custom_gemini",
+      "modelos": [
+        "gemini-2.5-flash"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Gemini API Key",
+      "provider_id": "custom_gemini_api_key",
+      "modelos": [
+        "gemini-3.1-flash-lite"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Greq",
+      "provider_id": "custom_greq",
+      "modelos": [
+        "allam-2-7b"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Gret",
+      "provider_id": "custom_gret",
+      "modelos": [
+        "allam-2-7b"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Griq",
+      "provider_id": "custom_griq",
+      "modelos": [
+        "allam-2-7b"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Groq.",
+      "provider_id": "custom_groq_",
+      "modelos": [
+        "allam-2-7b"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "LLM7 (variavel de ambiente)",
+      "provider_id": "llm7_env",
+      "modelos": [
+        "DeepSeek-V4-Flash-0731"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "Mistral",
+      "provider_id": "mistral",
+      "modelos": [
+        "codestral-2508"
+      ],
+      "total_chaves_respondendo": 4
+    },
+    {
+      "provedor": "Ollama",
+      "provider_id": "ollama",
+      "modelos": [
+        "allam-2-7b"
+      ],
+      "total_chaves_respondendo": 1
+    },
+    {
+      "provedor": "OpenRouter",
+      "provider_id": "custom_openrouter",
+      "modelos": [
+        "gpt-4o-mini"
+      ],
+      "total_chaves_respondendo": 1
+    }
+  ]
+}
