@@ -361,7 +361,9 @@ public class AgentManager {
 
         uiAgentForRunCache = com.saaspaymentsolutions.axion.agentsdk.Agent.Builder.forName("coordinator",
                 "You are the workspace coordinator. Use the available tools to "
-                        + "explore, read, and modify project files to complete the user's task.")
+                        + "explore, read, and modify project files to complete the user's task. "
+                        + "Always pass workspace-relative paths (e.g. \"index.html\", \"src/app.js\") "
+                        + "to file tools rather than prefixing cwd.")
                 .build();
 
         // The user message is built here (llmContent/references preserved) and
@@ -430,7 +432,9 @@ public class AgentManager {
 
         uiAgentForRunCache = com.saaspaymentsolutions.axion.agentsdk.Agent.Builder.forName("coordinator",
                 "You are the workspace coordinator. Use the available tools to "
-                        + "explore, read, and modify project files to complete the user's task.")
+                        + "explore, read, and modify project files to complete the user's task. "
+                        + "Always pass workspace-relative paths (e.g. \"index.html\", \"src/app.js\") "
+                        + "to file tools rather than prefixing cwd.")
                 .build();
 
         running = true;
@@ -660,7 +664,9 @@ public class AgentManager {
             lastStatus = "";
             // Headless/test hosts may not have attached a conversation list:
             // fall back to the single user message so the run still happens.
-            java.util.List<ChatMessage> history = messages != null ? messages
+            // Snapshot mutable UI messages so live assistant/thinking updates never CME runtime loops.
+            java.util.List<ChatMessage> history = messages != null
+                    ? new java.util.ArrayList<>(messages)
                     : java.util.Collections.singletonList(userMsg);
             com.saaspaymentsolutions.axion.agentsdk.RunResult result =
                     runtime.run(agentSupplier.get(), history, scId);
@@ -672,8 +678,11 @@ public class AgentManager {
         public com.saaspaymentsolutions.axion.agentsdk.RunResult processHistory(
                 java.util.List<ChatMessage> history) {
             beginRunPresentation();
+            java.util.List<ChatMessage> snapshot = history != null
+                    ? new java.util.ArrayList<>(history)
+                    : java.util.Collections.emptyList();
             com.saaspaymentsolutions.axion.agentsdk.RunResult result =
-                    runtime.run(agentSupplier.get(), history, scId);
+                    runtime.run(agentSupplier.get(), snapshot, scId);
             finalizeRunPresentation(result);
             return result;
         }
@@ -771,6 +780,10 @@ public class AgentManager {
                     } else {
                         listener.onMessageUpdated(assistant);
                     }
+                    if (!cancelled && result != null && !result.isSuccessful()
+                            && ChatMessage.hasVisibleText(failure)) {
+                        listener.onError(failure);
+                    }
                 } else if (result != null && !result.isSuccessful()) {
                     String failure = safeText(result.getFailureReason());
                     if (!failure.toLowerCase(java.util.Locale.ROOT).contains("cancel")
@@ -846,13 +859,19 @@ public class AgentManager {
             } else if (event instanceof com.saaspaymentsolutions.axion.agentsdk.AgentEvent.ToolCallStarted) {
                 com.saaspaymentsolutions.axion.agentsdk.AgentEvent.ToolCallStarted started =
                         (com.saaspaymentsolutions.axion.agentsdk.AgentEvent.ToolCallStarted) event;
+                com.saaspaymentsolutions.axion.toolcalling.ToolCall startedCall = started.getCall();
                 String tool = started.getTool();
-                String callId = started.getCall() == null ? "" : safeText(started.getCall().getId());
-                String args = started.getCall() == null ? "{}" : safeText(started.getCall().getArguments());
+                String callId = startedCall == null ? "" : safeText(startedCall.getId());
+                String args = startedCall == null ? "{}" : safeText(startedCall.getArguments());
                 closeLiveAssistant();
                 ChatMessage existing = toolBubbles.get(callId);
                 if (existing == null) {
                     ChatMessage bubble = new ChatMessage(tool, args, System.currentTimeMillis(), callId);
+                    if (startedCall != null) {
+                        bubble.setGeminiToolMetadata(
+                                startedCall.getThoughtSignature(),
+                                startedCall.getTurnGroupId());
+                    }
                     bubble.setToolRunning(true);
                     bubble.setToolState("running_now");
                     bubble.setStatus(stringOf(R.string.chat_tool_status_running));
@@ -865,6 +884,11 @@ public class AgentManager {
                     }
                     uiExecutor.execute(() -> listener.onMessageAdded(bubble));
                 } else {
+                    if (startedCall != null) {
+                        existing.setGeminiToolMetadata(
+                                startedCall.getThoughtSignature(),
+                                startedCall.getTurnGroupId());
+                    }
                     existing.setToolRunning(true);
                     existing.setToolState("running_now");
                     uiExecutor.execute(() -> listener.onMessageUpdated(existing));

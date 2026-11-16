@@ -120,12 +120,12 @@ public class PermissionEvaluatorTest {
     }
 
     @Test
-    public void nullArgsDefaultToAllow() {
-        assertEquals(PermissionEvaluator.Decision.ALLOW,
+    public void nullArgsFailClosedAndNullConfigDefaultsToWorkspaceRequest() {
+        assertEquals(PermissionEvaluator.Decision.DENY,
                 PermissionEvaluator.evaluate(null, null));
-        assertEquals(PermissionEvaluator.Decision.ALLOW,
+        assertEquals(PermissionEvaluator.Decision.DENY,
                 PermissionEvaluator.evaluate(PermissionConfig.workspaceRequest(), null));
-        assertEquals(PermissionEvaluator.Decision.ALLOW,
+        assertEquals(PermissionEvaluator.Decision.PROMPT,
                 PermissionEvaluator.evaluate(null, tool("anything", ToolCapability.SHELL)));
     }
 

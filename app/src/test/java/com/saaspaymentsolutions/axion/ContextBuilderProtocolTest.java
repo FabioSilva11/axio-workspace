@@ -150,6 +150,96 @@ public class ContextBuilderProtocolTest {
         assertTrue(last.getString("content").contains("Do not emit a tool call"));
     }
 
+    @Test
+    public void geminiParallelToolBatchSharesSingleModelTurnAndCombinesResponses() throws Exception {
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(new ChatMessage("crie um projeto", true, 1L));
+        ChatMessage assistant = new ChatMessage("Vou planejar e listar.", false, 2L);
+        messages.add(assistant);
+
+        ChatMessage tool1 = new ChatMessage("update_plan", "{\"plan\":[]}", 3L, "call_1");
+        tool1.setGeminiToolMetadata("sig_parallel_1", "turn_1");
+        tool1.setToolResult("ok1");
+        messages.add(tool1);
+
+        ChatMessage tool2 = new ChatMessage("ls_dir", "{\"path\":\".\"}", 4L, "call_2");
+        tool2.setGeminiToolMetadata("", "turn_1");
+        tool2.setToolResult("ok2");
+        messages.add(tool2);
+
+        ContextBuilder builder = new ContextBuilder("1", messages);
+        Method method = ContextBuilder.class.getDeclaredMethod("buildGeminiMessages", List.class);
+        method.setAccessible(true);
+
+        JSONArray built = (JSONArray) method.invoke(builder, simpleMessages(builder));
+        assertEquals(3, built.length());
+
+        JSONObject modelTurn = built.getJSONObject(1);
+        assertEquals("model", modelTurn.getString("role"));
+        JSONArray modelParts = modelTurn.getJSONArray("parts");
+        assertEquals(3, modelParts.length());
+        assertEquals("Vou planejar e listar.", modelParts.getJSONObject(0).getString("text"));
+        assertEquals("update_plan", modelParts.getJSONObject(1).getJSONObject("functionCall").getString("name"));
+        assertEquals("sig_parallel_1", modelParts.getJSONObject(1).getString("thoughtSignature"));
+        assertEquals("ls_dir", modelParts.getJSONObject(2).getJSONObject("functionCall").getString("name"));
+        assertFalse(modelParts.getJSONObject(2).has("thoughtSignature"));
+
+        JSONObject userTurn = built.getJSONObject(2);
+        assertEquals("user", userTurn.getString("role"));
+        JSONArray userParts = userTurn.getJSONArray("parts");
+        assertEquals(2, userParts.length());
+        assertEquals("update_plan", userParts.getJSONObject(0).getJSONObject("functionResponse").getString("name"));
+        assertEquals("ok1", userParts.getJSONObject(0).getJSONObject("functionResponse")
+                .getJSONObject("response").getString("result"));
+        assertEquals("ls_dir", userParts.getJSONObject(1).getJSONObject("functionResponse").getString("name"));
+        assertEquals("ok2", userParts.getJSONObject(1).getJSONObject("functionResponse")
+                .getJSONObject("response").getString("result"));
+    }
+
+    @Test
+    public void geminiSequentialToolTurnsStaySeparateEvenWithoutAssistantText() throws Exception {
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(new ChatMessage("crie um projeto", true, 1L));
+
+        ChatMessage turn1Tool = new ChatMessage("update_plan", "{\"plan\":[]}", 2L, "call_1");
+        turn1Tool.setGeminiToolMetadata("sig_turn_1", "turn_1");
+        turn1Tool.setToolResult("ok1");
+        messages.add(turn1Tool);
+
+        ChatMessage turn2Tool = new ChatMessage("create_file_or_folder", "{\"uri\":\"index.html\"}", 3L, "call_2");
+        turn2Tool.setGeminiToolMetadata("sig_turn_2", "turn_2");
+        turn2Tool.setToolResult("ok2");
+        messages.add(turn2Tool);
+
+        ContextBuilder builder = new ContextBuilder("1", messages);
+        Method method = ContextBuilder.class.getDeclaredMethod("buildGeminiMessages", List.class);
+        method.setAccessible(true);
+
+        JSONArray built = (JSONArray) method.invoke(builder, simpleMessages(builder));
+        assertEquals(5, built.length());
+        assertEquals("sig_turn_1",
+                built.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("thoughtSignature"));
+        assertEquals("update_plan",
+                built.getJSONObject(2).getJSONArray("parts").getJSONObject(0)
+                        .getJSONObject("functionResponse").getString("name"));
+        assertEquals("sig_turn_2",
+                built.getJSONObject(3).getJSONArray("parts").getJSONObject(0).getString("thoughtSignature"));
+        assertEquals("create_file_or_folder",
+                built.getJSONObject(4).getJSONArray("parts").getJSONObject(0)
+                        .getJSONObject("functionResponse").getString("name"));
+    }
+
+    @Test
+    public void geminiLegacyToolTurnWithoutSignatureUsesValidatorSkipSentinel() throws Exception {
+        ContextBuilder builder = builderWithToolTurn();
+        Method method = ContextBuilder.class.getDeclaredMethod("buildGeminiMessages", List.class);
+        method.setAccessible(true);
+
+        JSONArray built = (JSONArray) method.invoke(builder, simpleMessages(builder));
+        JSONObject firstCallPart = built.getJSONObject(1).getJSONArray("parts").getJSONObject(0);
+        assertEquals("skip_thought_signature_validator", firstCallPart.getString("thoughtSignature"));
+    }
+
     private static ContextBuilder builderWithToolTurn() {
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(new ChatMessage("inspect", true, 1L));

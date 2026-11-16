@@ -204,30 +204,6 @@
             android:background="@color/chat_divider" />
 
         <LinearLayout
-            android:id="@+id/drawer_item_ai_settings"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:background="?attr/selectableItemBackground"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="20dp">
-
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@drawable/ic_kelivo_workflow"
-                app:tint="@color/chat_accent" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:text="@string/main_drawer_ai_models"
-                android:textColor="@color/chat_text_primary"
-                android:textSize="15sp" />
-        </LinearLayout>
-
-        <LinearLayout
             android:id="@+id/drawer_item_skills"
             android:layout_width="match_parent"
             android:layout_height="52dp"

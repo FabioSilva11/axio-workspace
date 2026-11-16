@@ -3,10 +3,6 @@
     <string name="main_import_project">استيراد</string>
     <string name="main_import_project_description">استعادة المشروع</string>
     <string name="chat_voice_content_description">الكتابة بالصوت</string>
-    <string name="ad_label">إعلان</string>
-    <string name="ad_loading">جارٍ تحميل الإعلان…</string>
-    <string name="ad_native_media">وسائط الإعلان</string>
-    <string name="ad_native_icon">أيقونة الإعلان</string>
     <string name="main_no_projects_found">لم يتم العثور على مشاريع</string>
     <string name="main_new_project">مشروع جديد</string>
     <string name="main_drawer_app_subtitle">بيئة تطوير Android Studio</string>

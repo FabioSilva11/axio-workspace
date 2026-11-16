@@ -56,7 +56,6 @@ public class MainActivity extends BaseAppCompatActivity {
     private TextView textEmpty;
     private ExtendedFloatingActionButton fabNewProject;
     private LinearLayout drawerItemSkills;
-    private LinearLayout drawerItemAiSettings;
     private TextView drawerUserName;
     private TextView drawerAppVersion;
 
@@ -121,7 +120,6 @@ public class MainActivity extends BaseAppCompatActivity {
         textEmpty = findViewById(R.id.text_empty);
         fabNewProject = findViewById(R.id.fab_new_project);
         drawerItemSkills = findViewById(R.id.drawer_item_skills);
-        drawerItemAiSettings = findViewById(R.id.drawer_item_ai_settings);
         drawerUserName = findViewById(R.id.drawer_user_name);
         drawerAppVersion = findViewById(R.id.drawer_app_version);
         if (drawerAppVersion != null) {
@@ -212,10 +210,6 @@ public class MainActivity extends BaseAppCompatActivity {
         drawerItemSkills.setOnClickListener(v -> {
             drawerLayout.closeDrawer(GravityCompat.START);
             startActivity(new Intent(this, com.saaspaymentsolutions.axion.skills.SkillsActivity.class));
-        });
-        drawerItemAiSettings.setOnClickListener(v -> {
-            drawerLayout.closeDrawer(GravityCompat.START);
-            startActivity(new Intent(this, com.saaspaymentsolutions.axion.provider.IaSettingsActivity.class));
         });
     }
 

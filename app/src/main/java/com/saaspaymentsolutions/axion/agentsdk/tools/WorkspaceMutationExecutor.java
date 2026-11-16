@@ -38,6 +38,24 @@ final class WorkspaceMutationExecutor implements ToolExecutor {
     public AgentToolResult execute(ToolExecutionContext context) {
         String result = VoidPortToolsService.executeTool(
                 context.scId(), toolName, context.functionArguments());
+        if (isToolErrorOutput(result)) {
+            return AgentToolResult.error(result);
+        }
         return AgentToolResult.success(result);
+    }
+
+    private static boolean isToolErrorOutput(String result) {
+        if (result == null) {
+            return true;
+        }
+        String lower = result.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("erro:")
+                || lower.startsWith("erro ")
+                || lower.startsWith("error:")
+                || lower.startsWith("error ")
+                || lower.startsWith("blocked:")
+                || lower.startsWith("cannot ")
+                || lower.startsWith("file not found")
+                || lower.startsWith("falha ao");
     }
 }

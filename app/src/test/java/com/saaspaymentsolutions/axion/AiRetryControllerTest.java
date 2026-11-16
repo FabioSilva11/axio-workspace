@@ -129,4 +129,45 @@ public class AiRetryControllerTest {
                 500, "transient", -1L, false);
         assertFalse(decision.shouldRetry());
     }
+
+    @Test
+    public void geminiRetryDelayJsonAndTextAreHonoredFor429() {
+        String geminiRpmBody = "{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, "
+                + "please check your plan and billing details. * Quota exceeded for metric: "
+                + "generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 5, "
+                + "model: gemini-3-flash, description: Generate content requests per minute limit exceeded "
+                + "on Free Tier. Please retry in 45.296357496s.\",\"details\":[{\"retryDelay\":\"45s\"}]}}";
+
+        assertFalse(AiRetryController.isPermanentQuotaError(geminiRpmBody));
+        long resolved = AiRetryController.resolveRetryAfterSeconds(null, geminiRpmBody);
+        org.junit.Assert.assertEquals(46L, resolved);
+
+        RetryDecision attempt5 = controller.shouldRetry(5, 429, geminiRpmBody, resolved, false);
+        assertTrue(attempt5.shouldRetry());
+        org.junit.Assert.assertEquals(46_000L, attempt5.getDelayMillis());
+        org.junit.Assert.assertEquals(AiRetryController.MAX_RATE_LIMIT_ATTEMPTS, attempt5.getMaxAttempts());
+    }
+
+    @Test
+    public void geminiPleaseRetryInTextFallbackWorksWithoutRetryDelayField() {
+        String body = "{\"error\":{\"code\":429,\"message\":\"Please retry in 12.2s.\"}}";
+        long resolved = AiRetryController.resolveRetryAfterSeconds(null, body);
+        org.junit.Assert.assertEquals(14L, resolved);
+        RetryDecision decision = controller.shouldRetry(1, 429, body, resolved, false);
+        assertTrue(decision.shouldRetry());
+        org.junit.Assert.assertEquals(14_000L, decision.getDelayMillis());
+    }
+
+    @Test
+    public void permanentZeroOrDailyQuotaIsNotRetried() {
+        String zeroQuota = "{\"error\":{\"code\":429,\"message\":\"Quota exceeded for metric: "
+                + "generate_content_free_tier_requests, limit: 0\"}}";
+        assertTrue(AiRetryController.isPermanentQuotaError(zeroQuota));
+        assertFalse(controller.shouldRetry(1, 429, zeroQuota, 60L, false).shouldRetry());
+
+        String dailyQuota = "{\"error\":{\"code\":429,\"message\":\"Quota exceeded for metric: "
+                + "GenerateRequestsPerDayPerProjectPerModel, limit: 250\"}}";
+        assertTrue(AiRetryController.isPermanentQuotaError(dailyQuota));
+        assertFalse(controller.shouldRetry(1, 429, dailyQuota, 60L, false).shouldRetry());
+    }
 }

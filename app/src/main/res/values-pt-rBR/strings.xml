@@ -5,10 +5,6 @@
     <string name="main_import_project">Importar</string>
     <string name="main_import_project_description">Restaurar projeto</string>
     <string name="chat_voice_content_description">Digitação por voz</string>
-    <string name="ad_label">Anúncio</string>
-    <string name="ad_loading">Carregando anúncio…</string>
-    <string name="ad_native_media">Mídia do anúncio</string>
-    <string name="ad_native_icon">Ícone do anúncio</string>
     <string name="main_no_projects_found">Nenhum projeto encontrado</string>
     <string name="main_new_project">Novo projeto</string>
     <string name="main_drawer_app_subtitle">IDE do Android Studio</string>

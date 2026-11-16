@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 
 import com.saaspaymentsolutions.axion.agentsdk.AgentToolResult;
 import com.saaspaymentsolutions.axion.agentsdk.tools.ToolSpec.Type;
+import com.saaspaymentsolutions.axion.port.VoidPortSettings;
+import com.saaspaymentsolutions.axion.port.VoidPortToolsService;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -94,6 +96,41 @@ public class ShellToolContractTest {
         // In a JVM test there is no Void port backing the command: the adapter
         // must convert that failure into an error result, never a crash.
         assertTrue(result.isError() || !result.output().isEmpty());
+    }
+
+    @Test
+    public void shellPolicyAllowsBenignRedirectionsAndSystemBinInspectionWhileBlockingWorkspaceShortcuts() {
+        ToolSelectionPolicy.Decision serverProbe = ToolSelectionPolicy.classifyShellCommand(
+                "cd /storage/emulated/0/AxionAgentTest && (python3 -m http.server 8080 >/dev/null 2>&1 &) ; sleep 1 ; curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8080/index.html");
+        assertFalse(serverProbe.hasSpecializedAlternative());
+
+        ToolSelectionPolicy.Decision sysProbe = ToolSelectionPolicy.classifyShellCommand(
+                "which am; echo \"---\"; ls /system/bin/ | grep -i chrome; echo \"---\"; getprop | grep -i chrome");
+        assertFalse(sysProbe.hasSpecializedAlternative());
+
+        assertTrue(ToolSelectionPolicy.classifyShellCommand("ls -la").hasSpecializedAlternative());
+        assertTrue(ToolSelectionPolicy.classifyShellCommand("echo hi > index.html").hasSpecializedAlternative());
+    }
+
+    @Test
+    public void voidPortShellGuardRespectsFullAccessAndAllowsNullRedirections() {
+        String amCmd = "am start -a android.intent.action.VIEW -d \"file:///storage/emulated/0/AxionAgentTest/index.html\" com.android.chrome";
+        assertEquals(null, VoidPortToolsService.shellBlockReason(
+                amCmd, VoidPortSettings.PERMISSION_MODE_FULL, "run_command"));
+
+        String askBlocked = VoidPortToolsService.shellBlockReason(
+                amCmd, VoidPortSettings.PERMISSION_MODE_ASK, "run_command");
+        assertNotNull(askBlocked);
+        assertTrue(askBlocked.contains("Acesso completo"));
+
+        assertEquals(null, VoidPortToolsService.shellBlockReason(
+                "curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8080 >/dev/null 2>&1",
+                VoidPortSettings.PERMISSION_MODE_ASK, "run_command"));
+
+        String writeBlocked = VoidPortToolsService.shellBlockReason(
+                "echo hacked > index.html", VoidPortSettings.PERMISSION_MODE_FULL, "run_command");
+        assertNotNull(writeBlocked);
+        assertTrue(writeBlocked.startsWith("Blocked:"));
     }
 
     private static boolean arrayHas(JSONArray array, String value) {

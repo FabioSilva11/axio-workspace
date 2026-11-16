@@ -72,19 +72,16 @@ public final class VoidPortLlmMessage {
     }
 
     public static ProviderConfig resolveProviderConfig(SharedPreferences prefs, String providerId) {
-        if (providerId == null || providerId.trim().isEmpty()) return null;
-        JSONObject config = VoidPortSettings.getProviderConfigObject(prefs, providerId);
-        if (config == null) {
-            String displayName = providerId;
-            for (VoidPortSettings.ProviderCardSpec spec : VoidPortSettings.getProviderCards()) {
-                if (providerId.equals(spec.providerId)) {
-                    displayName = spec.title;
-                    break;
-                }
-            }
-            config = VoidPortSettings.defaultProviderConfig(providerId, displayName);
+        if (!BuiltInGeminiConfig.PROVIDER_ID.equalsIgnoreCase(providerId == null ? "" : providerId.trim())) {
+            return null;
         }
-        return resolveCustomProviderConfig(prefs, config);
+        return new ProviderConfig(
+                BuiltInGeminiConfig.PROVIDER_ID,
+                ProviderFamily.GEMINI,
+                BuiltInGeminiConfig.BASE_URL,
+                BuiltInGeminiConfig.getActiveApiKey(),
+                null,
+                true);
     }
 
     public static int maxOutputTokens(String providerId, String modelName) {
@@ -116,11 +113,36 @@ public final class VoidPortLlmMessage {
         String type = VoidPortSettings.providerType(config);
         String baseUrl = config.optString("baseUrl", "");
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
-            baseUrl = VoidPortSettings.defaultBaseForProviderType(providerId);
+            baseUrl = VoidPortSettings.defaultBaseForProvider(providerId, type);
         }
         String chatPath = config.optString("chatPath", VoidPortSettings.defaultChatPathForProviderType(type));
+        if (config.optBoolean("useResponseApi", false)
+                && "openai".equals(type)
+                && (chatPath == null || chatPath.trim().isEmpty()
+                || "/chat/completions".equals(chatPath.trim()))) {
+            chatPath = "/responses";
+        }
         String apiKey = activeApiKey(prefs, providerId, config.optString("apiKey", ""));
+        if (apiKey.isEmpty() && ("llm7".equals(providerId) || "llm7".equals(type)
+                || baseUrl.toLowerCase(java.util.Locale.US).contains("api.llm7.io"))) {
+            apiKey = "unused";
+        }
         JSONObject headers = readHeadersJson(config.optString("headers", "{}"));
+
+        boolean vertexEnabled = "gemini".equals(type) && config.optBoolean("vertexEnabled", false);
+        if (("gemini".equals(type) && !vertexEnabled
+                && looksLikeOpenAiCompatibleEndpoint(baseUrl))
+                || ("anthropic".equals(type)
+                && looksLikeOpenAiCompatibleEndpointForAnthropic(baseUrl, chatPath))) {
+            return new ProviderConfig(
+                    providerId,
+                    ProviderFamily.OPENAI_COMPATIBLE,
+                    configuredCustomRequestUrl(baseUrl, chatPath, "/chat/completions"),
+                    apiKey,
+                    headers,
+                    true
+            );
+        }
 
         if ("gemini".equals(type)) {
             return new ProviderConfig(
@@ -185,6 +207,71 @@ public final class VoidPortLlmMessage {
     private static String configuredRequestUrl(SharedPreferences prefs, String providerId, String defaultBaseUrl, String defaultPath) {
         String path = prefs.getString("api_path_override_" + slugify(providerId), "");
         return configuredCustomRequestUrl(configuredBaseUrl(prefs, providerId, defaultBaseUrl), path, defaultPath);
+    }
+
+    public static boolean looksLikeOpenAiCompatibleEndpoint(String baseUrl) {
+        if (looksLikeExplicitOpenAiHostOrPath(baseUrl)) {
+            return true;
+        }
+        if (baseUrl == null) {
+            return false;
+        }
+        String lower = baseUrl.trim().toLowerCase(java.util.Locale.ROOT);
+        if (lower.isEmpty()
+                || lower.contains("generativelanguage.googleapis.com")
+                || lower.contains("aiplatform.googleapis.com")
+                || lower.contains("api.anthropic.com")
+                || lower.contains("/anthropic")
+                || lower.contains("/messages")
+                || lower.contains("/v1beta")
+                || lower.contains("/v1alpha")) {
+            return false;
+        }
+        return lower.endsWith("/v1") || lower.contains("/v1/");
+    }
+
+    private static boolean looksLikeOpenAiCompatibleEndpointForAnthropic(String baseUrl, String chatPath) {
+        String normalizedPath = chatPath == null ? "" : chatPath.trim().toLowerCase(java.util.Locale.ROOT);
+        if (normalizedPath.endsWith("/chat/completions") || normalizedPath.endsWith("/responses")) {
+            return true;
+        }
+        return looksLikeExplicitOpenAiHostOrPath(baseUrl);
+    }
+
+    private static boolean looksLikeExplicitOpenAiHostOrPath(String baseUrl) {
+        if (baseUrl == null) {
+            return false;
+        }
+        String lower = baseUrl.trim().toLowerCase(java.util.Locale.ROOT);
+        if (lower.isEmpty()) {
+            return false;
+        }
+        if (lower.contains("/openai/")
+                || lower.endsWith("/openai")
+                || lower.contains("/chat/completions")
+                || lower.contains("/responses")) {
+            return true;
+        }
+        if (lower.contains("generativelanguage.googleapis.com")
+                || lower.contains("aiplatform.googleapis.com")
+                || lower.contains("api.anthropic.com")
+                || lower.contains("/anthropic")
+                || lower.contains("/messages")) {
+            return false;
+        }
+        return lower.contains("api.groq.com")
+                || lower.contains("openrouter.ai")
+                || lower.contains("api.llm7.io")
+                || lower.contains("api.openai.com")
+                || lower.contains("api.mistral.ai")
+                || lower.contains("router.huggingface.co")
+                || lower.contains("models.inference.ai.azure.com")
+                || lower.contains("api.minimax.io")
+                || lower.contains("api.deepseek.com")
+                || lower.contains("api.together.xyz")
+                || lower.contains("api.fireworks.ai")
+                || lower.contains("api.x.ai")
+                || lower.contains("api.perplexity.ai");
     }
 
     private static String configuredCustomRequestUrl(String baseUrl, String configuredPath, String defaultPath) {
@@ -286,6 +373,20 @@ public final class VoidPortLlmMessage {
         return trimmed + "/v1/chat/completions";
     }
 
+    public static boolean isOllamaNativeConfig(ProviderConfig config) {
+        if (config == null || config.baseUrl == null) {
+            return false;
+        }
+        return config.baseUrl.trim().toLowerCase(java.util.Locale.US).contains("/api/chat");
+    }
+
+    public static boolean isOllamaNativeProvider(SharedPreferences prefs, String providerId) {
+        if (prefs == null) {
+            return "ollama".equals(providerId);
+        }
+        return isOllamaNativeConfig(resolveProviderConfig(prefs, providerId));
+    }
+
     public static String normalizeOllamaUrl(String baseUrl) {
         String trimmed = baseUrl == null ? "" : baseUrl.trim();
         if (trimmed.isEmpty()) {
@@ -299,20 +400,16 @@ public final class VoidPortLlmMessage {
         if (trimmed.endsWith("/api")) {
             return trimmed + "/chat";
         }
-        if (trimmed.equals("https://ollama.com")) {
-            return trimmed + "/api/chat";
+        if (trimmed.equals("https://ollama.com") || trimmed.equals("https://ollama.com/")) {
+            return "https://ollama.com/api/chat";
         }
-        // Já aponta para o endpoint OpenAI-compatible — usar diretamente.
-        if (trimmed.contains("/v1/chat/completions")) {
+        if (trimmed.endsWith("/responses") || trimmed.contains("/v1/chat/completions")
+                || trimmed.endsWith("/chat/completions")) {
             return trimmed;
         }
         // Base terminando em /v1 — completar com /chat/completions.
         if (trimmed.endsWith("/v1")) {
             return trimmed + "/chat/completions";
-        }
-        // Base terminando em /api — é o prefixo nativo; converter para OpenAI-compat.
-        if (trimmed.endsWith("/api")) {
-            return trimmed.substring(0, trimmed.length() - 4) + "/v1/chat/completions";
         }
         // Base terminando em / — completar com o path OpenAI-compat padrão.
         if (trimmed.endsWith("/")) {

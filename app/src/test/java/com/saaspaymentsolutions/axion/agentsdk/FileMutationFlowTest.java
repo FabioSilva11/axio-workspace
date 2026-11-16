@@ -32,13 +32,17 @@ public class FileMutationFlowTest {
 
     @Before
     public void setUp() {
+        RuntimeFileContext.clearForTest();
         fs = new FileChangeTrackerWorkspaceTest.FakeWorkspaceFileSystem();
         WorkspaceManager.INSTANCE.setCustomFileSystemForTesting(fs, fakeWorkspace());
+        RuntimeFileContext.pin("test_sc_mutation",
+                new WorkspaceIdentity("sc_mutation", "ws-mutation", "file:///ws", "ws", ""), fs);
         FileChangeTracker.clearChanges("sc_mutation");
     }
 
     @After
     public void tearDown() {
+        RuntimeFileContext.clearForTest();
         FileChangeTracker.clearChanges("sc_mutation");
         WorkspaceManager.INSTANCE.setCustomFileSystemForTesting(
                 new FileChangeTrackerWorkspaceTest.FakeWorkspaceFileSystem(), fakeWorkspace());

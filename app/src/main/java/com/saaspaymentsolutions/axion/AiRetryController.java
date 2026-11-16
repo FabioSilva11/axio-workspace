@@ -16,20 +16,34 @@ public class AiRetryController {
     
     private static final String TAG = "AiRetryController";
     
-    /** Limite global de tentativas por operação. */
+    /** Limite global de tentativas por operação para falhas transitórias. */
     public static final int MAX_ATTEMPTS = 4;
-    
+
+    /** Limite estendido de espera automática quando o provedor aplica throttling por minuto (HTTP 429). */
+    public static final int MAX_RATE_LIMIT_ATTEMPTS = 8;
+
     /** Delays-base por falha: ~2,5s, 6s, 12s e 24s antes do jitter. */
     private static final long[] BASE_DELAYS_MS = {2_500L, 6_000L, 12_000L, 24_000L};
-    
+
+    /** Delays-base para 429 quando a API não informar retryDelay explícito. */
+    private static final long[] RATE_LIMIT_FALLBACK_DELAYS_MS = {15_000L, 30_000L, 45_000L, 60_000L};
+
     /** Delay mínimo após aplicar jitter (250ms). */
     private static final long MIN_DELAY_MS = 250L;
-    
-    /** Delay máximo permitido (60 segundos). */
+
+    /** Delay máximo permitido para backoff exponencial comum (60 segundos). */
     private static final long MAX_DELAY_MS = 60_000L;
-    
+
+    /** Delay máximo honrado para janelas explícitas de reset RPM/TPM (120 segundos). */
+    private static final long MAX_RATE_LIMIT_DELAY_MS = 120_000L;
+
     /** Porcentagem de jitter (20%). */
     private static final double JITTER_PERCENT = 0.20;
+
+    private static final java.util.regex.Pattern GEMINI_RETRY_DELAY_JSON_PATTERN =
+            java.util.regex.Pattern.compile("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"");
+    private static final java.util.regex.Pattern GEMINI_RETRY_IN_TEXT_PATTERN =
+            java.util.regex.Pattern.compile("(?i)(?:please\\s+retry\\s+in|retry\\s+after)\\s+(\\d+(?:\\.\\d+)?)\\s*s");
 
     /**
      * Marcadores de erros determinísticos de request/schema. Repetir a mesma
@@ -57,11 +71,14 @@ public class AiRetryController {
         private final boolean shouldRetry;
         private final long delayMillis;
         private final String reason;
+        private final int maxAttempts;
 
-        private RetryDecision(boolean shouldRetry, long delayMillis, @NonNull String reason) {
+        private RetryDecision(boolean shouldRetry, long delayMillis,
+                              @NonNull String reason, int maxAttempts) {
             this.shouldRetry = shouldRetry;
             this.delayMillis = delayMillis;
             this.reason = reason;
+            this.maxAttempts = maxAttempts;
         }
 
         public boolean shouldRetry() {
@@ -77,14 +94,23 @@ public class AiRetryController {
             return reason;
         }
 
+        public int getMaxAttempts() {
+            return maxAttempts;
+        }
+
         @NonNull
         public static RetryDecision retry(long delayMillis, @NonNull String reason) {
-            return new RetryDecision(true, delayMillis, reason);
+            return retry(delayMillis, reason, MAX_ATTEMPTS);
+        }
+
+        @NonNull
+        public static RetryDecision retry(long delayMillis, @NonNull String reason, int maxAttempts) {
+            return new RetryDecision(true, delayMillis, reason, Math.max(1, maxAttempts));
         }
 
         @NonNull
         public static RetryDecision noRetry(@NonNull String reason) {
-            return new RetryDecision(false, 0, reason);
+            return new RetryDecision(false, 0, reason, MAX_ATTEMPTS);
         }
     }
 
@@ -94,7 +120,7 @@ public class AiRetryController {
      * @param attemptNumber tentativa atual (1-indexed, primeira tentativa = 1)
      * @param statusCode código HTTP de status, ou -1 para erros não-HTTP
      * @param errorBody corpo da resposta de erro
-     * @param retryAfterSeconds valor do cabeçalho Retry-After em segundos, ou -1 se ausente
+     * @param retryAfterSeconds valor do cabeçalho Retry-After ou retryDelay em segundos, ou -1 se ausente
      * @param isNetworkError true se for erro de rede (IOException)
      * @return decisão de retry com delay calculado
      */
@@ -106,10 +132,16 @@ public class AiRetryController {
         if (attemptNumber < 1) {
             attemptNumber = 1;
         }
-        
+
+        if (statusCode == 429 && isPermanentQuotaError(errorBody)) {
+            return RetryDecision.noRetry("Cota diária ou saldo do provedor esgotado");
+        }
+
+        int effectiveMaxAttempts = statusCode == 429 ? MAX_RATE_LIMIT_ATTEMPTS : MAX_ATTEMPTS;
+
         // Limite global de tentativas
-        if (attemptNumber >= MAX_ATTEMPTS) {
-            return RetryDecision.noRetry("Limite global de tentativas atingido (" + MAX_ATTEMPTS + ")");
+        if (attemptNumber >= effectiveMaxAttempts) {
+            return RetryDecision.noRetry("Limite global de tentativas atingido (" + effectiveMaxAttempts + ")");
         }
 
         // Erros determinísticos (400 / INVALID_ARGUMENT / schema inválido /
@@ -133,15 +165,15 @@ public class AiRetryController {
         }
         
         // Calcular delay
-        long delayMs = calculateDelay(attemptNumber, retryAfterSeconds);
+        long delayMs = calculateDelay(attemptNumber, statusCode, retryAfterSeconds);
         
         String reason = statusCode == 429 
-                ? "Rate limit - aguardando " + (delayMs / 1000) + "s"
-                : "Erro temporário - tentativa " + (attemptNumber + 1) + " de " + MAX_ATTEMPTS;
+                ? "Rate limit - aguardando " + ((delayMs + 999L) / 1000L) + "s"
+                : "Erro temporário - tentativa " + (attemptNumber + 1) + " de " + effectiveMaxAttempts;
         
         Log.d(TAG, "Retry aprovado: tentativa " + attemptNumber + ", delay " + delayMs + "ms, razão: " + reason);
         
-        return RetryDecision.retry(delayMs, reason);
+        return RetryDecision.retry(delayMs, reason, effectiveMaxAttempts);
     }
 
     /**
@@ -184,30 +216,104 @@ public class AiRetryController {
         return false;
     }
 
+    static boolean isPermanentQuotaError(@Nullable String errorBody) {
+        if (errorBody == null || errorBody.trim().isEmpty()) {
+            return false;
+        }
+        String lower = errorBody.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("limit: 0")
+                || lower.contains("limit:0")
+                || lower.contains("requests per day")
+                || lower.contains("requestsperday")
+                || lower.contains("per_day")
+                || lower.contains("insufficient_quota")
+                || lower.contains("credit balance")
+                || lower.contains("billing is not enabled")
+                || lower.contains("billing account")) {
+            return true;
+        }
+        boolean hasMinuteOrDelayHint = lower.contains("per minute")
+                || lower.contains("rpm")
+                || lower.contains("tpm")
+                || lower.contains("rate_limit")
+                || lower.contains("retrydelay")
+                || lower.contains("please retry in")
+                || parseRetryDelayFromBody(errorBody) > 0;
+        return !hasMinuteOrDelayHint && lower.contains("quota exceeded");
+    }
+
+    /**
+     * Resolve o tempo de espera em segundos combinando o cabeçalho Retry-After
+     * e os campos retryDelay / "Please retry in Xs" retornados no JSON do Gemini.
+     */
+    public static long resolveRetryAfterSeconds(@Nullable String retryAfterHeader,
+                                                @Nullable String errorBody) {
+        long fromHeader = parseRetryAfter(retryAfterHeader);
+        if (fromHeader > 0) {
+            return Math.min(fromHeader + 1L, MAX_RATE_LIMIT_DELAY_MS / 1000L);
+        }
+        return parseRetryDelayFromBody(errorBody);
+    }
+
+    static long parseRetryDelayFromBody(@Nullable String errorBody) {
+        if (errorBody == null || errorBody.trim().isEmpty()) {
+            return -1L;
+        }
+        java.util.regex.Matcher jsonMatcher = GEMINI_RETRY_DELAY_JSON_PATTERN.matcher(errorBody);
+        if (jsonMatcher.find()) {
+            long parsed = parseCeilSecondsWithBuffer(jsonMatcher.group(1));
+            if (parsed > 0) {
+                return parsed;
+            }
+        }
+        java.util.regex.Matcher textMatcher = GEMINI_RETRY_IN_TEXT_PATTERN.matcher(errorBody);
+        if (textMatcher.find()) {
+            long parsed = parseCeilSecondsWithBuffer(textMatcher.group(1));
+            if (parsed > 0) {
+                return parsed;
+            }
+        }
+        return -1L;
+    }
+
+    private static long parseCeilSecondsWithBuffer(@Nullable String rawSeconds) {
+        if (rawSeconds == null || rawSeconds.trim().isEmpty()) {
+            return -1L;
+        }
+        try {
+            double seconds = Double.parseDouble(rawSeconds.trim());
+            if (seconds <= 0) {
+                return -1L;
+            }
+            long rounded = (long) Math.ceil(seconds) + 1L;
+            return Math.min(rounded, MAX_RATE_LIMIT_DELAY_MS / 1000L);
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
+    }
+
     /**
      * Calcula o delay para a próxima tentativa usando backoff exponencial com jitter.
-     * 
+     *
      * @param attemptNumber tentativa atual (1-indexed)
-     * @param retryAfterSeconds valor do cabeçalho Retry-After, ou -1 se ausente
+     * @param statusCode código HTTP (ex.: 429) ou -1 para rede
+     * @param retryAfterSeconds valor resolvido em segundos, ou -1 se ausente
      * @return delay em milissegundos
      */
-    private long calculateDelay(int attemptNumber, long retryAfterSeconds) {
+    private long calculateDelay(int attemptNumber, int statusCode, long retryAfterSeconds) {
         long delayMs;
-        
-        // Se Retry-After foi fornecido, usá-lo como prioridade
+
+        // Se Retry-After ou retryDelay foi fornecido, usá-lo como prioridade
         if (retryAfterSeconds > 0) {
-            delayMs = Math.min(retryAfterSeconds * 1000L, MAX_DELAY_MS);
-            Log.d(TAG, "Usando Retry-After: " + retryAfterSeconds + "s = " + delayMs + "ms");
+            long cap = statusCode == 429 ? MAX_RATE_LIMIT_DELAY_MS : MAX_DELAY_MS;
+            delayMs = Math.min(retryAfterSeconds * 1000L, cap);
+            Log.d(TAG, "Usando Retry-After/retryDelay: " + retryAfterSeconds + "s = " + delayMs + "ms");
             return delayMs;
         }
-        
-        // Faixas aproximadas após jitter de ±20%:
-        // 2–3s, 5–7s, 10–14s e 20–28s.
-        int index = Math.max(0, Math.min(attemptNumber - 1, BASE_DELAYS_MS.length - 1));
-        long baseDelay = BASE_DELAYS_MS[index];
 
-        // Limitar ao máximo
-        baseDelay = Math.min(baseDelay, MAX_DELAY_MS);
+        long[] delays = statusCode == 429 ? RATE_LIMIT_FALLBACK_DELAYS_MS : BASE_DELAYS_MS;
+        int index = Math.max(0, Math.min(attemptNumber - 1, delays.length - 1));
+        long baseDelay = Math.min(delays[index], MAX_DELAY_MS);
         
         // Aplicar jitter (±20%)
         // Exemplo: se baseDelay = 4000ms, jitter varia de -800ms a +800ms
@@ -242,8 +348,7 @@ public class AiRetryController {
         try {
             // Tentar formato numérico (segundos)
             long seconds = Long.parseLong(value);
-            // Limitar ao máximo razoável (60s)
-            return Math.min(seconds, MAX_DELAY_MS / 1000L);
+            return Math.min(seconds, MAX_RATE_LIMIT_DELAY_MS / 1000L);
         } catch (NumberFormatException notNumeric) {
             // Tentar formato HTTP-date
             try {
@@ -254,7 +359,7 @@ public class AiRetryController {
                     long deltaMs = date.getTime() - System.currentTimeMillis();
                     if (deltaMs > 0) {
                         long seconds = deltaMs / 1000L;
-                        return Math.min(seconds, MAX_DELAY_MS / 1000L);
+                        return Math.min(seconds, MAX_RATE_LIMIT_DELAY_MS / 1000L);
                     }
                 }
             } catch (Exception parseError) {

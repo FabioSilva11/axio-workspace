@@ -3,6 +3,7 @@ package com.saaspaymentsolutions.axion;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.saaspaymentsolutions.axion.port.BuiltInGeminiConfig;
 import com.saaspaymentsolutions.axion.port.VoidPortLlmMessage;
 import com.saaspaymentsolutions.axion.port.VoidPortSettings;
 
@@ -39,13 +40,10 @@ public final class AiSettingsRepository {
 
     public Selection currentSelection() {
         VoidPortSettings.ensureValidCurrentSelection(preferences);
-        String providerId = preferences.getString(
-                VoidPortSettings.PREF_CURRENT_PROVIDER,
-                "openai"
-        );
+        String providerId = BuiltInGeminiConfig.PROVIDER_ID;
         String modelName = preferences.getString(
                 VoidPortSettings.PREF_CURRENT_MODEL,
-                ""
+                BuiltInGeminiConfig.DEFAULT_MODEL
         );
         return selection(providerId, modelName);
     }

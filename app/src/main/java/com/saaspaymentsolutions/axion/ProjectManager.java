@@ -348,9 +348,21 @@ public class ProjectManager {
         return lastMatch == 0 ? "NewProject" : "NewProject" + (lastMatch + 1);
     }
 
+    static String externalStorageRootPath() {
+        try {
+            File ext = Environment.getExternalStorageDirectory();
+            if (ext != null) {
+                return ext.getAbsolutePath();
+            }
+        } catch (Throwable ignored) {
+            // Non-Robolectric JVM tests do not provide external storage.
+        }
+        return new File(System.getProperty("java.io.tmpdir", "."), "axion_test_storage")
+                .getAbsolutePath();
+    }
+
     public static String getAndroidStudioProjectsRoot() {
-        return Environment.getExternalStorageDirectory().getAbsolutePath()
-                + File.separator + AS_PROJECTS_DIR_NAME;
+        return externalStorageRootPath() + File.separator + AS_PROJECTS_DIR_NAME;
     }
 
     public static String getAndroidStudioProjectsDir() {
@@ -379,8 +391,7 @@ public class ProjectManager {
     // ------------------------------------------------------------------
 
     public static String getWebProjectsRoot() {
-        return Environment.getExternalStorageDirectory().getAbsolutePath()
-                + File.separator + WEB_PROJECTS_DIR_NAME;
+        return externalStorageRootPath() + File.separator + WEB_PROJECTS_DIR_NAME;
     }
 
     public static String getWebProjectsDir() {

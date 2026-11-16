@@ -91,8 +91,8 @@ public final class ToolSelectionPolicy {
     // isn't mistaken for "python". Conservative by design: an unmatched
     // command is left to shell (Requirement 12 — no aggressive false positives).
     private static final Pattern LS_LIKE = Pattern.compile("(^|[;&|]\\s*)(ls|dir|tree)\\b");
-    private static final Pattern CAT_LIKE = Pattern.compile("(^|[;&|]\\s*)(cat|head|tail|sed\\s+-n)\\b");
-    private static final Pattern GREP_LIKE = Pattern.compile("(^|[;&|]\\s*)(grep|rg|ag|find)\\b");
+    private static final Pattern CAT_LIKE = Pattern.compile("(^|[;&]\\s*|\\|\\|\\s*)(cat|head|tail|sed\\s+-n)\\b");
+    private static final Pattern GREP_LIKE = Pattern.compile("(^|[;&]\\s*|\\|\\|\\s*)(grep|rg|ag|find)\\b");
     private static final Pattern MKDIR_LIKE = Pattern.compile("(^|[;&|]\\s*)(mkdir|touch)\\b");
     private static final Pattern RM_LIKE = Pattern.compile("(^|[;&|]\\s*)(rm|rmdir)\\b");
     private static final Pattern MV_LIKE = Pattern.compile("(^|[;&|]\\s*)mv\\b");
@@ -104,6 +104,64 @@ public final class ToolSelectionPolicy {
             "python[0-9.]*\\s+-c\\s+.*open\\([^)]*['\"]r['\"]?");
     private static final Pattern PYTHON_WRITE_LIKE = Pattern.compile(
             "python[0-9.]*\\s+-c\\s+.*open\\([^)]*['\"][wa][+b]?['\"]");
+    private static final Pattern BENIGN_REDIR_LIKE = Pattern.compile(
+            "(?:^|(?<=\\s|[;&|(]))(?:[012&]?>>?\\s*/dev/null(?=$|[\\s;|&)])|[012]?>>?&[012](?=$|[\\s;|&)])|>>?&-(?=$|[\\s;|&)]))");
+    private static final Pattern SYSTEM_PATH_LIKE = Pattern.compile(
+            "(?:^|[\\s\"'=])/(?:system|vendor|proc|sys|dev|apex|product|system_ext)(?:/|\\b)");
+
+    /**
+     * Strips quoted string literals and harmless stream redirections such as
+     * {@code >/dev/null}, {@code 2>&1}, or {@code >&2} before checking for
+     * file-mutating shell redirections or embedded tool names inside quotes.
+     */
+    public static String stripQuotesAndBenignRedirections(String rawCommand) {
+        if (rawCommand == null || rawCommand.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(rawCommand.length());
+        char quote = 0;
+        boolean escaped = false;
+        for (int i = 0; i < rawCommand.length(); i++) {
+            char c = rawCommand.charAt(i);
+            if (quote != 0) {
+                if (quote == '"' && !escaped && c == '\\') {
+                    escaped = true;
+                    continue;
+                }
+                if (!escaped && c == quote) {
+                    quote = 0;
+                    out.append(" _arg_ ");
+                }
+                escaped = false;
+                continue;
+            }
+            if (!escaped && c == '\\') {
+                escaped = true;
+                out.append(c);
+                continue;
+            }
+            escaped = false;
+            if (c == '\'' || c == '"') {
+                quote = c;
+                continue;
+            }
+            out.append(c);
+        }
+        return BENIGN_REDIR_LIKE.matcher(out.toString()).replaceAll(" ");
+    }
+
+    private static boolean hasNonSystemMatch(String rawCommand, String strippedLower, Pattern pattern) {
+        String[] rawSegments = rawCommand.split("(?:;|&&|\\|\\||&)+");
+        String[] strippedSegments = strippedLower.split("(?:;|&&|\\|\\||&)+");
+        int count = Math.min(rawSegments.length, strippedSegments.length);
+        for (int i = 0; i < count; i++) {
+            if (pattern.matcher(strippedSegments[i].trim()).find()
+                    && !SYSTEM_PATH_LIKE.matcher(rawSegments[i].toLowerCase(Locale.ROOT)).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * Classifies a shell command the model wants to run through {@code
@@ -118,25 +176,28 @@ public final class ToolSelectionPolicy {
         if (rawCommand == null) {
             return Decision.shellAllowed();
         }
-        String cmd = rawCommand.trim().toLowerCase(Locale.ROOT);
-        if (cmd.isEmpty()) {
+        String rawTrimmed = rawCommand.trim();
+        if (rawTrimmed.isEmpty()) {
             return Decision.shellAllowed();
         }
+        String rawLower = rawTrimmed.toLowerCase(Locale.ROOT);
+        String cmd = stripQuotesAndBenignRedirections(rawTrimmed).trim().toLowerCase(Locale.ROOT);
 
         if (APPLY_PATCH_LIKE.matcher(cmd).find()) {
             return Decision.specialized("apply_patch", "apply_patch must be called directly, not through exec_command/shell.");
         }
-        if (PYTHON_WRITE_LIKE.matcher(cmd).find() || DESTRUCTIVE_EDIT_LIKE.matcher(cmd).find()) {
+        if (PYTHON_WRITE_LIKE.matcher(rawLower).find() || DESTRUCTIVE_EDIT_LIKE.matcher(cmd).find()) {
             return Decision.specialized("apply_patch, edit_file or rewrite_file",
                     "This command edits a file's contents; use apply_patch, edit_file or rewrite_file instead.");
         }
-        if (PYTHON_READ_LIKE.matcher(cmd).find() || CAT_LIKE.matcher(cmd).find()) {
+        if (PYTHON_READ_LIKE.matcher(rawLower).find()
+                || hasNonSystemMatch(rawTrimmed, cmd, CAT_LIKE)) {
             return Decision.specialized("read_file", "Use read_file instead of exec_command with cat/head/tail/sed.");
         }
-        if (LS_LIKE.matcher(cmd).find()) {
+        if (hasNonSystemMatch(rawTrimmed, cmd, LS_LIKE)) {
             return Decision.specialized("ls_dir or get_dir_tree", "Use ls_dir or get_dir_tree instead of exec_command with ls/dir/tree.");
         }
-        if (GREP_LIKE.matcher(cmd).find()) {
+        if (hasNonSystemMatch(rawTrimmed, cmd, GREP_LIKE)) {
             return Decision.specialized("search_pathnames_only, search_for_files or search_in_file",
                     "Use search_pathnames_only, search_for_files or search_in_file instead of grep/rg/find.");
         }

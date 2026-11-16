@@ -240,4 +240,37 @@ public class AgentRuntimeEvalTest {
         assertTrue(result.isSuccessful());
         assertEquals(PATCHED, fs.readText("src/demo/UserRepository.kt"));
     }
+
+    @Test
+    public void eval_failedTurn_propagatesProviderErrorReason() {
+        String providerError = "HTTP 404: Model not found for generateContent";
+        AgentLlmGateway failingGateway = (systemPrompt, tools, messages, ctx) ->
+                LlmTurnOutput.failure("HTTP_404", providerError, null);
+
+        EventStream stream = new EventStream(Runnable::run, 128);
+        List<AgentEvent> received = new ArrayList<>();
+        stream.subscribe(received::add);
+
+        AgentRuntime runtime = new AgentRuntime.Builder(failingGateway)
+                .events(stream)
+                .toolRegistry(evalRegistry())
+                .permissions(new PermissionLayer(ToolPolicy.interactive(), null, stream))
+                .maxTurns(4)
+                .build();
+
+        List<ChatMessage> history = new ArrayList<>();
+        history.add(new ChatMessage("hi", ChatMessage.TYPE_USER, System.currentTimeMillis()));
+        RunResult result = runtime.run(scriptedAgent(), history, "sc_eval");
+
+        assertFalse(result.isSuccessful());
+        assertEquals(providerError, result.getFailureReason());
+        boolean sawErrorEvent = false;
+        for (AgentEvent event : received) {
+            if (event instanceof AgentEvent.Error
+                    && providerError.equals(((AgentEvent.Error) event).getMessage())) {
+                sawErrorEvent = true;
+            }
+        }
+        assertTrue("Provider failure message must propagate to Error event", sawErrorEvent);
+    }
 }

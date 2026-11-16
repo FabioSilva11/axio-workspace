@@ -22,10 +22,18 @@ import java.util.List;
 public class ProjectPathResolver {
 
     /** Base directories that tools may never escape from or write over. */
-    private static final String[] BLOCKED_BASE_DIRS = {
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    .getAbsolutePath(),
-    };
+    private static String[] getBlockedBaseDirs() {
+        try {
+            File downloads = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS);
+            if (downloads != null) {
+                return new String[] { downloads.getAbsolutePath() };
+            }
+        } catch (Throwable ignored) {
+            // JVM unit tests do not initialize Android Environment storage directories.
+        }
+        return new String[0];
+    }
 
     public static class ResolvedPath {
         private final File file;
@@ -151,7 +159,7 @@ public class ProjectPathResolver {
     }
 
     private static boolean isBlockedBase(File candidate) {
-        for (String blocked : BLOCKED_BASE_DIRS) {
+        for (String blocked : getBlockedBaseDirs()) {
             if (blocked != null && isInsideRoot(candidate, new File(blocked))) {
                 return true;
             }

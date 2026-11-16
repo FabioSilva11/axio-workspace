@@ -14,11 +14,18 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+
+import com.saaspaymentsolutions.axion.agentsdk.RuntimeFileContext;
+import com.saaspaymentsolutions.axion.agentsdk.WorkspaceIdentity;
+import com.saaspaymentsolutions.axion.agentsdk.tools.ToolSelectionPolicy;
 
 import com.saaspaymentsolutions.axion.DirectoryTreeService;
 import com.saaspaymentsolutions.axion.R;
@@ -29,6 +36,7 @@ import com.saaspaymentsolutions.axion.StringHelpers;
 import com.saaspaymentsolutions.axion.ChatToolLog;
 import com.saaspaymentsolutions.axion.ProjectPathResolver;
 import com.saaspaymentsolutions.axion.workspace.WorkspaceFileSystem;
+import com.saaspaymentsolutions.axion.workspace.WorkspaceIgnoreRules;
 import com.saaspaymentsolutions.axion.workspace.WorkspaceManager;
 import com.saaspaymentsolutions.axion.workspace.WorkspacePath;
 import com.saaspaymentsolutions.axion.SemanticFileSearcher;
@@ -262,14 +270,26 @@ public final class VoidPortToolsService {
             if (startLine != null && startLine < 1) startLine = null;
             if (endLine != null && endLine < 1) endLine = null;
 
-            ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
-            if (resolved == null || !resolved.isAuthorized()) {
-                return new ToolCallResult("File not found or outside project scope: " + uriStr);
-            }
-
-            String content = readFileDirect(scId, uriStr);
-            if (content == null) {
-                return new ToolCallResult("File not found or could not be read: " + uriStr);
+            WorkspaceFileSystem ws = RuntimeFileContext.effectiveFileSystem();
+            String content;
+            if (ws != null) {
+                String relPath = resolveWorkspaceRelativePath(uriStr, false);
+                if (relPath == null) {
+                    return new ToolCallResult("File not found or outside project scope: " + uriStr);
+                }
+                if (!ws.exists(relPath) || ws.isDirectory(relPath)) {
+                    return new ToolCallResult("File not found or could not be read: " + uriStr);
+                }
+                content = ws.readText(relPath);
+            } else {
+                ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
+                if (resolved == null || !resolved.isAuthorized()) {
+                    return new ToolCallResult("File not found or outside project scope: " + uriStr);
+                }
+                content = readFileDirect(scId, uriStr);
+                if (content == null) {
+                    return new ToolCallResult("File not found or could not be read: " + uriStr);
+                }
             }
 
             String selected = sliceLines(content, startLine, endLine);
@@ -306,11 +326,16 @@ public final class VoidPortToolsService {
             }
             int pageNumber = validatePageNum(pageNumberObj);
 
-            List<File> entries = new ArrayList<>();
+            WorkspaceFileSystem ws = RuntimeFileContext.effectiveFileSystem();
+            if (ws != null) {
+                return lsDirThroughWorkspace(ws, uriStr, pageNumber);
+            }
+
+            List<JSONObject> entries = new ArrayList<>();
             if (uriStr.trim().isEmpty()) {
                 for (File root : ProjectPathResolver.getReadableRoots(scId)) {
                     if (root != null && root.exists()) {
-                        entries.add(root);
+                        entries.add(lsItemJson(root.getAbsolutePath(), root.getName(), root.isDirectory()));
                     }
                 }
             } else {
@@ -318,11 +343,11 @@ public final class VoidPortToolsService {
                     return new ToolCallResult(
                             "Error: invalid directory path placeholder: " + uriStr);
                 }
-            ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
-            if (resolved == null || !resolved.isAuthorized()) {
-                return new ToolCallResult(
-                        "Error: directory path is invalid, out of scope, or unavailable: " + uriStr);
-            }
+                ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
+                if (resolved == null || !resolved.isAuthorized()) {
+                    return new ToolCallResult(
+                            "Error: directory path is invalid, out of scope, or unavailable: " + uriStr);
+                }
 
                 File folder = resolved.getFile();
                 if (!folder.exists()) {
@@ -335,43 +360,74 @@ public final class VoidPortToolsService {
                 File[] files = folder.listFiles();
                 if (files != null) {
                     for (File file : files) {
-                        entries.add(file);
+                        entries.add(lsItemJson(file.getAbsolutePath(), file.getName(), file.isDirectory()));
                     }
                 }
             }
 
-            if (entries.isEmpty()) {
-                return new ToolCallResult("[]");
-            }
-
-            int fromIdx = MAX_CHILDREN_URIS_PAGE * (pageNumber - 1);
-            int toIdx = MAX_CHILDREN_URIS_PAGE * pageNumber - 1;
-
-            JSONArray resultArray = new JSONArray();
-            for (int i = fromIdx; i <= Math.min(toIdx, entries.size() - 1); i++) {
-                File f = entries.get(i);
-                JSONObject item = new JSONObject();
-                item.put("uri", f.getAbsolutePath());
-                item.put("name", f.getName());
-                item.put("isDirectory", f.isDirectory());
-                item.put("isSymbolicLink", false);
-                resultArray.put(item);
-            }
-
-            boolean hasNextPage = (entries.size() - 1) - toIdx >= 1;
-            boolean hasPrevPage = pageNumber > 1;
-            int itemsRemaining = Math.max(0, entries.size() - (toIdx + 1));
-
-            JSONObject resultObj = new JSONObject();
-            resultObj.put("children", resultArray);
-            resultObj.put("hasNextPage", hasNextPage);
-            resultObj.put("hasPrevPage", hasPrevPage);
-            resultObj.put("itemsRemaining", itemsRemaining);
-
-            return new ToolCallResult(resultObj.toString(), hasNextPage, hasPrevPage, itemsRemaining);
+            return buildLsDirPageResult(entries, pageNumber);
         } catch (Exception e) {
             return new ToolCallResult("Error listing directory: " + e.getMessage());
         }
+    }
+
+    private static ToolCallResult lsDirThroughWorkspace(WorkspaceFileSystem ws, String uriStr, int pageNumber) throws Exception {
+        if (ProjectPathResolver.isPlaceholderPath(uriStr)) {
+            return new ToolCallResult("Error: invalid directory path placeholder: " + uriStr);
+        }
+        String relPath = resolveWorkspaceRelativePath(uriStr, true);
+        if (relPath == null) {
+            return new ToolCallResult(
+                    "Error: directory path is invalid, out of scope, or unavailable: " + uriStr);
+        }
+        if (!relPath.isEmpty()) {
+            if (!ws.exists(relPath)) {
+                return new ToolCallResult("Directory not found: " + uriStr);
+            }
+            if (!ws.isDirectory(relPath)) {
+                return new ToolCallResult("The path is a file, not a directory. Use read_file to view its contents: " + uriStr);
+            }
+        }
+        List<WorkspaceFileSystem.FileEntry> listed = ws.list(relPath);
+        List<JSONObject> entries = new ArrayList<>(listed.size());
+        for (WorkspaceFileSystem.FileEntry entry : listed) {
+            entries.add(lsItemJson(entry.getRelativePath(), entry.getName(), entry.isDirectory()));
+        }
+        return buildLsDirPageResult(entries, pageNumber);
+    }
+
+    private static JSONObject lsItemJson(String uri, String name, boolean isDirectory) throws Exception {
+        JSONObject item = new JSONObject();
+        item.put("uri", uri);
+        item.put("name", name);
+        item.put("isDirectory", isDirectory);
+        item.put("isSymbolicLink", false);
+        return item;
+    }
+
+    private static ToolCallResult buildLsDirPageResult(List<JSONObject> entries, int pageNumber) throws Exception {
+        if (entries.isEmpty()) {
+            return new ToolCallResult("[]");
+        }
+        int fromIdx = MAX_CHILDREN_URIS_PAGE * (pageNumber - 1);
+        int toIdx = MAX_CHILDREN_URIS_PAGE * pageNumber - 1;
+
+        JSONArray resultArray = new JSONArray();
+        for (int i = fromIdx; i <= Math.min(toIdx, entries.size() - 1); i++) {
+            resultArray.put(entries.get(i));
+        }
+
+        boolean hasNextPage = (entries.size() - 1) - toIdx >= 1;
+        boolean hasPrevPage = pageNumber > 1;
+        int itemsRemaining = Math.max(0, entries.size() - (toIdx + 1));
+
+        JSONObject resultObj = new JSONObject();
+        resultObj.put("children", resultArray);
+        resultObj.put("hasNextPage", hasNextPage);
+        resultObj.put("hasPrevPage", hasPrevPage);
+        resultObj.put("itemsRemaining", itemsRemaining);
+
+        return new ToolCallResult(resultObj.toString(), hasNextPage, hasPrevPage, itemsRemaining);
     }
 
     public static ToolCallResult getDirTree(String scId, Object uriObj) {
@@ -382,20 +438,33 @@ public final class VoidPortToolsService {
                 return new ToolCallResult("Error: invalid folder path placeholder: " + uriStr);
             }
 
-            ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
-            if (resolved == null || !resolved.isAuthorized()) {
-                return new ToolCallResult("Directory not found: " + uriStr);
+            WorkspaceFileSystem ws = RuntimeFileContext.effectiveFileSystem();
+            String tree;
+            if (ws != null) {
+                String relPath = resolveWorkspaceRelativePath(uriStr, true);
+                if (relPath == null || (!relPath.isEmpty() && !ws.exists(relPath))) {
+                    return new ToolCallResult("Directory not found: " + uriStr);
+                }
+                if (!relPath.isEmpty() && !ws.isDirectory(relPath)) {
+                    return new ToolCallResult("The path is a file, not a directory. Use read_file instead: " + uriStr);
+                }
+                tree = DirectoryTreeService.getDirectoryStrTool(ws, relPath);
+            } else {
+                ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
+                if (resolved == null || !resolved.isAuthorized()) {
+                    return new ToolCallResult("Directory not found: " + uriStr);
+                }
+
+                File folder = resolved.getFile();
+                if (!folder.exists()) {
+                    return new ToolCallResult("Directory not found: " + uriStr);
+                }
+                if (!folder.isDirectory()) {
+                    return new ToolCallResult("The path is a file, not a directory. Use read_file instead: " + uriStr);
+                }
+                tree = DirectoryTreeService.getDirectoryStrTool(folder);
             }
 
-            File folder = resolved.getFile();
-            if (!folder.exists()) {
-                return new ToolCallResult("Directory not found: " + uriStr);
-            }
-            if (!folder.isDirectory()) {
-                return new ToolCallResult("The path is a file, not a directory. Use read_file instead: " + uriStr);
-            }
-
-            String tree = DirectoryTreeService.getDirectoryStrTool(folder);
             JSONObject resultObj = new JSONObject();
             resultObj.put("str", tree);
             return new ToolCallResult(resultObj.toString());
@@ -414,24 +483,20 @@ public final class VoidPortToolsService {
             int pageNumber = validatePageNum(pageNumberObj);
             String includePattern = validateOptionalStr("include_pattern", includePatternObj);
 
-            List<SemanticFileSearcher.SearchResult> results = SemanticFileSearcher.searchByFilename(queryStr, scId);
-            results = filterSearchResults(results, includePattern, null);
-            
-            int fromIdx = MAX_CHILDREN_URIS_PAGE * (pageNumber - 1);
-            int toIdx = MAX_CHILDREN_URIS_PAGE * pageNumber - 1;
-
-            JSONArray urisArray = new JSONArray();
-            for (int i = fromIdx; i <= Math.min(toIdx, results.size() - 1); i++) {
-                urisArray.put(results.get(i).filePath);
+            List<SemanticFileSearcher.SearchResult> results;
+            WorkspaceFileSystem ws = RuntimeFileContext.effectiveFileSystem();
+            if (ws != null) {
+                int maxFetch = Math.max(MAX_CHILDREN_URIS_PAGE, MAX_CHILDREN_URIS_PAGE * pageNumber + 1);
+                List<String> matched = ws.searchFiles(queryStr, "", maxFetch);
+                results = new ArrayList<>(matched.size());
+                for (String path : matched) {
+                    results.add(new SemanticFileSearcher.SearchResult(path, path, 1.0));
+                }
+            } else {
+                results = SemanticFileSearcher.searchByFilename(queryStr, scId);
             }
-
-            boolean hasNextPage = (results.size() - 1) - toIdx >= 1;
-
-            JSONObject resultObj = new JSONObject();
-            resultObj.put("uris", urisArray);
-            resultObj.put("hasNextPage", hasNextPage);
-
-            return new ToolCallResult(resultObj.toString(), hasNextPage);
+            results = filterSearchResults(results, includePattern, null);
+            return paginateSearchResults(results, pageNumber);
         } catch (Exception e) {
             return new ToolCallResult("{\"uris\":[],\"hasNextPage\":false}");
         }
@@ -445,31 +510,157 @@ public final class VoidPortToolsService {
             String searchInFolder = validateOptionalStr("search_in_folder", searchInFolderObj);
 
             List<SemanticFileSearcher.SearchResult> results;
-            if (isRegex) {
-                results = SemanticFileSearcher.searchByContentRegex(queryStr, scId);
+            WorkspaceFileSystem ws = RuntimeFileContext.effectiveFileSystem();
+            if (ws != null) {
+                String folderFilter = searchInFolder;
+                if (searchInFolder != null && !searchInFolder.trim().isEmpty()) {
+                    String resolvedFolder = resolveWorkspaceRelativePath(searchInFolder, true);
+                    if (resolvedFolder == null) {
+                        return new ToolCallResult("{\"uris\":[],\"hasNextPage\":false}");
+                    }
+                    folderFilter = resolvedFolder.isEmpty() ? null : resolvedFolder;
+                }
+                int maxFetch = Math.max(MAX_CHILDREN_URIS_PAGE, MAX_CHILDREN_URIS_PAGE * pageNumber + 50);
+                if (isRegex) {
+                    results = searchWorkspaceByRegex(ws, Pattern.compile(queryStr, Pattern.DOTALL), maxFetch);
+                } else {
+                    List<WorkspaceFileSystem.SearchResult> rawMatches = ws.searchText(queryStr, maxFetch * 2);
+                    results = new ArrayList<>();
+                    Set<String> seenPaths = new LinkedHashSet<>();
+                    for (WorkspaceFileSystem.SearchResult match : rawMatches) {
+                        String path = match.getRelativePath();
+                        if (seenPaths.add(path)) {
+                            results.add(new SemanticFileSearcher.SearchResult(path, match.getLineContent(), 1.0));
+                        }
+                    }
+                }
+                results = filterSearchResults(results, null, folderFilter);
             } else {
-                results = SemanticFileSearcher.searchByContent(queryStr, scId);
-            }
-            results = filterSearchResults(results, null, searchInFolder);
-
-            int fromIdx = MAX_CHILDREN_URIS_PAGE * (pageNumber - 1);
-            int toIdx = MAX_CHILDREN_URIS_PAGE * pageNumber - 1;
-
-            JSONArray urisArray = new JSONArray();
-            for (int i = fromIdx; i <= Math.min(toIdx, results.size() - 1); i++) {
-                urisArray.put(results.get(i).filePath);
+                if (isRegex) {
+                    results = SemanticFileSearcher.searchByContentRegex(queryStr, scId);
+                } else {
+                    results = SemanticFileSearcher.searchByContent(queryStr, scId);
+                }
+                results = filterSearchResults(results, null, searchInFolder);
             }
 
-            boolean hasNextPage = (results.size() - 1) - toIdx >= 1;
-
-            JSONObject resultObj = new JSONObject();
-            resultObj.put("uris", urisArray);
-            resultObj.put("hasNextPage", hasNextPage);
-
-            return new ToolCallResult(resultObj.toString(), hasNextPage);
+            return paginateSearchResults(results, pageNumber);
         } catch (Exception e) {
             return new ToolCallResult("{\"uris\":[],\"hasNextPage\":false}");
         }
+    }
+
+    private static ToolCallResult paginateSearchResults(List<SemanticFileSearcher.SearchResult> results, int pageNumber) throws Exception {
+        int fromIdx = MAX_CHILDREN_URIS_PAGE * (pageNumber - 1);
+        int toIdx = MAX_CHILDREN_URIS_PAGE * pageNumber - 1;
+
+        JSONArray urisArray = new JSONArray();
+        for (int i = fromIdx; i <= Math.min(toIdx, results.size() - 1); i++) {
+            urisArray.put(results.get(i).filePath);
+        }
+
+        boolean hasNextPage = (results.size() - 1) - toIdx >= 1;
+
+        JSONObject resultObj = new JSONObject();
+        resultObj.put("uris", urisArray);
+        resultObj.put("hasNextPage", hasNextPage);
+
+        return new ToolCallResult(resultObj.toString(), hasNextPage);
+    }
+
+    private static List<SemanticFileSearcher.SearchResult> searchWorkspaceByRegex(
+            WorkspaceFileSystem ws, Pattern pattern, int maxResults) {
+        List<SemanticFileSearcher.SearchResult> results = new ArrayList<>();
+        collectWorkspaceRegexMatches(ws, "", pattern, results, maxResults);
+        return results;
+    }
+
+    private static void collectWorkspaceRegexMatches(
+            WorkspaceFileSystem ws,
+            String dirRelPath,
+            Pattern pattern,
+            List<SemanticFileSearcher.SearchResult> results,
+            int maxResults) {
+        if (results.size() >= maxResults) {
+            return;
+        }
+        List<WorkspaceFileSystem.FileEntry> entries = ws.list(dirRelPath);
+        for (WorkspaceFileSystem.FileEntry entry : entries) {
+            if (results.size() >= maxResults) {
+                return;
+            }
+            if (WorkspaceIgnoreRules.isDefaultIgnored(entry.getName())) {
+                continue;
+            }
+            if (entry.isDirectory()) {
+                collectWorkspaceRegexMatches(ws, entry.getRelativePath(), pattern, results, maxResults);
+            } else if (entry.getSize() <= 2_000_000L) {
+                try {
+                    String content = ws.readText(entry.getRelativePath());
+                    if (pattern.matcher(content).find()) {
+                        results.add(new SemanticFileSearcher.SearchResult(
+                                entry.getRelativePath(),
+                                content.substring(0, Math.min(80, content.length())),
+                                1.0));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Normalizes a path against the active workspace binding while rejecting
+     * traversal, unknown URI schemes, and external absolute paths.
+     */
+    private static String resolveWorkspaceRelativePath(String rawPath, boolean allowRootAlias) {
+        if (rawPath == null) {
+            return allowRootAlias ? "" : null;
+        }
+        String trimmed = rawPath.trim();
+        if (trimmed.isEmpty()) {
+            return allowRootAlias ? "" : null;
+        }
+        if (ProjectPathResolver.isPlaceholderPath(trimmed) || WorkspacePath.hasParentTraversal(trimmed)) {
+            return null;
+        }
+        if (allowRootAlias && "/".equals(trimmed)) {
+            return "";
+        }
+        String candidate = stripActiveWorkspaceRootPrefix(trimmed);
+        if (candidate.startsWith("/") || candidate.contains(":") || candidate.contains("\\")) {
+            return null;
+        }
+        try {
+            String normalized = WorkspacePath.normalize(candidate);
+            if (!allowRootAlias && normalized.isEmpty()) {
+                return null;
+            }
+            return normalized;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String stripActiveWorkspaceRootPrefix(String trimmed) {
+        WorkspaceIdentity identity = RuntimeFileContext.effectiveIdentity();
+        if (identity == null || identity.rootUri() == null) {
+            return trimmed;
+        }
+        String root = identity.rootUri().trim();
+        while (root.endsWith("/") && root.length() > 1) {
+            root = root.substring(0, root.length() - 1);
+        }
+        if (root.length() <= 1 || !root.startsWith("/")) {
+            return trimmed;
+        }
+        if (trimmed.equals(root)) {
+            return "";
+        }
+        if (trimmed.startsWith(root + "/")) {
+            return trimmed.substring(root.length() + 1);
+        }
+        return trimmed;
     }
 
     public static ToolCallResult searchInFile(String scId, Object uriObj, Object queryObj, Object isRegexObj) {
@@ -997,9 +1188,9 @@ public final class VoidPortToolsService {
                 return new ToolCallResult(SketchApplication.getContext().getString(R.string.chat_tool_empty_command));
             }
 
-            if (commandLooksLikeFileMutation(command)) {
-                return new ToolCallResult("Blocked: run_command cannot create, edit, overwrite, move or delete files. " +
-                        "Use create_file_or_folder, delete_file_or_folder, edit_file or rewrite_file instead.");
+            String blockReason = shellBlockReason(command, currentPermissionMode(), "run_command");
+            if (blockReason != null) {
+                return new ToolCallResult(blockReason);
             }
 
             File workingDir = resolveTerminalWorkingDir(scId, cwd);
@@ -1089,9 +1280,9 @@ public final class VoidPortToolsService {
             String command = validateStr("command", commandObj);
             String terminalId = validateStr("persistent_terminal_id", persistentTerminalIdObj);
 
-            if (commandLooksLikeFileMutation(command)) {
-                return new ToolCallResult("Blocked: run_persistent_command cannot create, edit, overwrite, move or delete files. " +
-                        "Use create_file_or_folder, delete_file_or_folder, edit_file or rewrite_file instead.");
+            String blockReason = shellBlockReason(command, currentPermissionMode(), "run_persistent_command");
+            if (blockReason != null) {
+                return new ToolCallResult(blockReason);
             }
 
             Process process = activeTerminals.get(terminalId);
@@ -1345,13 +1536,18 @@ public final class VoidPortToolsService {
 
         List<SemanticFileSearcher.SearchResult> filtered = new ArrayList<>();
         String normalizedFolder = normalizePathFilter(searchInFolder);
+        if (".".equals(normalizedFolder) || "/".equals(normalizedFolder)) {
+            normalizedFolder = null;
+        }
         Pattern includeRegex = compileGlobPattern(includePattern);
         for (SemanticFileSearcher.SearchResult result : results) {
             String normalizedPath = normalizePathFilter(result.filePath);
-            if (normalizedFolder != null && !normalizedPath.startsWith(normalizedFolder)) {
+            if (normalizedFolder != null && normalizedPath != null
+                    && !normalizedPath.equals(normalizedFolder)
+                    && !normalizedPath.startsWith(normalizedFolder + "/")) {
                 continue;
             }
-            if (includeRegex != null && !includeRegex.matcher(normalizedPath).find()) {
+            if (includeRegex != null && (normalizedPath == null || !includeRegex.matcher(normalizedPath).find())) {
                 continue;
             }
             filtered.add(result);
@@ -1389,26 +1585,25 @@ public final class VoidPortToolsService {
         return Pattern.compile(regex.toString());
     }
 
-    private static boolean commandLooksLikeFileMutation(String command) {
-        if (command == null) return false;
-        String c = command.trim();
-        // A shell command is still arbitrary code: it must not invoke the app's
-        // file tools (or any package/database/keystore helper) behind the
-        // approval flow. Keep the wall between the shell and the tool API.
-        if (c.contains("run_command") || c.contains("open_persistent_terminal")
-                || c.contains("run_persistent_command") || c.contains("kill_persistent_terminal")
-                || c.contains("edit_file") || c.contains("rewrite_file")
-                || c.contains("create_file_or_folder") || c.contains("delete_file_or_folder")
-                || c.contains("update_plan")) {
-            return true;
+    private static String currentPermissionMode() {
+        android.content.Context ctx = SketchApplication.getContext();
+        return ctx == null ? VoidPortSettings.PERMISSION_MODE_ASK : VoidPortSettings.getPermissionMode(VoidPortSettings.prefs(ctx));
+    }
+
+    public static String shellBlockReason(String command, String permissionMode, String toolLabel) {
+        if (command == null) {
+            return null;
         }
-        if (c.matches("(?s).*\\b(pm|am|app_process|settings|content|svc|cmd|dumpsys)\\b.*")) {
-            return true;
+        String label = (toolLabel == null || toolLabel.trim().isEmpty()) ? "run_command" : toolLabel.trim();
+        String c = ToolSelectionPolicy.stripQuotesAndBenignRedirections(command).trim().toLowerCase(Locale.ROOT);
+        if (c.isEmpty()) {
+            return null;
         }
-        if (c.matches("(?s).*\\b(keytool|jarsigner|sqlite3|dex2jar|apktool)\\b.*")) {
-            return true;
+        // Keep the wall between the shell and Axion's own tool API names.
+        if (c.matches("(?s).*\\b(run_command|open_persistent_terminal|run_persistent_command|kill_persistent_terminal|edit_file|rewrite_file|create_file_or_folder|delete_file_or_folder|update_plan|apply_patch)\\b.*")) {
+            return "Blocked: shell commands cannot invoke internal Axion tool names directly.";
         }
-        return c.contains(">") ||
+        if (c.contains(">") ||
                 c.contains(">>") ||
                 c.matches("(?s).*\\btee\\b.*") ||
                 c.matches("(?s).*\\bsed\\s+-i\\b.*") ||
@@ -1416,7 +1611,17 @@ public final class VoidPortToolsService {
                 c.matches("(?s).*\\bmv\\b.*") ||
                 c.matches("(?s).*\\bcp\\b.*") ||
                 c.matches("(?s).*\\btouch\\b.*") ||
-                c.matches("(?s).*\\bmkdir\\b.*");
+                c.matches("(?s).*\\bmkdir\\b.*")) {
+            return "Blocked: " + label + " cannot create, edit, overwrite, move or delete files. "
+                    + "Use create_file_or_folder, delete_file_or_folder, edit_file or rewrite_file instead.";
+        }
+        boolean fullAccess = VoidPortSettings.PERMISSION_MODE_FULL.equals(permissionMode);
+        if (!fullAccess && (c.matches("(?s).*\\b(pm|am|app_process|settings|content|svc|cmd|dumpsys)\\b.*")
+                || c.matches("(?s).*\\b(keytool|jarsigner|sqlite3|dex2jar|apktool)\\b.*"))) {
+            return "Blocked: Android system/package utilities (am, pm, cmd, settings, dumpsys, sqlite3) "
+                    + "require 'Acesso completo' permission mode.";
+        }
+        return null;
     }
 
     /**
@@ -2004,14 +2209,17 @@ public final class VoidPortToolsService {
 
     private static String readFileDirect(String scId, String uriStr) {
         try {
-            if (com.saaspaymentsolutions.axion.workspace.WorkspacePath.hasParentTraversal(uriStr)) {
-                return null;
-            }
-            String norm = com.saaspaymentsolutions.axion.workspace.WorkspacePath.normalize(uriStr);
             com.saaspaymentsolutions.axion.workspace.WorkspaceFileSystem fs =
                     com.saaspaymentsolutions.axion.agentsdk.RuntimeFileContext.effectiveFileSystem();
-            if (fs != null && fs.exists(norm) && !fs.isDirectory(norm)) {
-                return fs.readText(norm);
+            if (fs != null) {
+                String rel = resolveWorkspaceRelativePath(uriStr, false);
+                if (rel == null || !fs.exists(rel) || fs.isDirectory(rel)) {
+                    return null;
+                }
+                return fs.readText(rel);
+            }
+            if (com.saaspaymentsolutions.axion.workspace.WorkspacePath.hasParentTraversal(uriStr)) {
+                return null;
             }
             ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForRead(scId, uriStr);
             if (resolved == null || !resolved.isAuthorized()) return null;
@@ -2025,15 +2233,18 @@ public final class VoidPortToolsService {
 
     private static boolean writeFileDirect(String scId, String uriStr, String content) {
         try {
-            if (com.saaspaymentsolutions.axion.workspace.WorkspacePath.hasParentTraversal(uriStr)) {
-                return false;
-            }
-            String norm = com.saaspaymentsolutions.axion.workspace.WorkspacePath.normalize(uriStr);
             com.saaspaymentsolutions.axion.workspace.WorkspaceFileSystem fs =
                     com.saaspaymentsolutions.axion.agentsdk.RuntimeFileContext.effectiveFileSystem();
             if (fs != null) {
-                fs.writeText(norm, content);
+                String rel = resolveWorkspaceRelativePath(uriStr, false);
+                if (rel == null) {
+                    return false;
+                }
+                fs.writeText(rel, content);
                 return true;
+            }
+            if (com.saaspaymentsolutions.axion.workspace.WorkspacePath.hasParentTraversal(uriStr)) {
+                return false;
             }
             ProjectPathResolver.ResolvedPath resolved = ProjectPathResolver.resolveForWrite(scId, uriStr);
             if (resolved == null || !resolved.isAuthorized()) return false;

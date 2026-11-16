@@ -264,8 +264,14 @@ public final class VoidPortModelCapabilities {
         String lower = modelName == null ? "" : modelName.toLowerCase(Locale.US);
         ToolFormat toolFormat = defaultToolFormat(providerId);
 
-        if (lower.contains("gemini") && (lower.contains("2.5") || lower.contains("2-5"))) {
-            return recognized(modelName, "gemini-2.5", 1_048_576, 65_536, SystemMessageSupport.SYSTEM_ROLE, ToolFormat.GEMINI_STYLE, false, ReasoningCapabilities.budget(true, 65_536, 128, 32_768, 8_192));
+        if (lower.contains("gemini")) {
+            if (lower.contains("2.5") || lower.contains("2-5")) {
+                return recognized(modelName, "gemini-2.5", 1_048_576, 65_536, SystemMessageSupport.SYSTEM_ROLE, ToolFormat.GEMINI_STYLE, false, ReasoningCapabilities.budget(true, 65_536, 128, 32_768, 8_192));
+            }
+            if (lower.contains("3") || lower.contains("4") || lower.contains("latest")) {
+                return recognized(modelName, "gemini-3", 1_048_576, 65_536, SystemMessageSupport.SYSTEM_ROLE, ToolFormat.GEMINI_STYLE, false, ReasoningCapabilities.budget(true, 65_536, 128, 32_768, 8_192));
+            }
+            return recognized(modelName, "gemini", 1_048_576, 65_536, SystemMessageSupport.SYSTEM_ROLE, ToolFormat.GEMINI_STYLE, false, ReasoningCapabilities.none());
         }
         if (lower.contains("claude-3-5") || lower.contains("claude-3.5")) {
             return recognized(modelName, "claude-3-5-sonnet", 200_000, 8_192, SystemMessageSupport.SEPARATED, ToolFormat.ANTHROPIC_STYLE, false, ReasoningCapabilities.none());

@@ -3,10 +3,6 @@
     <string name="main_import_project">Importer</string>
     <string name="main_import_project_description">Restaurer le projet</string>
     <string name="chat_voice_content_description">Saisie vocale</string>
-    <string name="ad_label">Annonce</string>
-    <string name="ad_loading">Chargement de l’annonce…</string>
-    <string name="ad_native_media">Média de l’annonce</string>
-    <string name="ad_native_icon">Icône de l’annonce</string>
     <string name="main_no_projects_found">Aucun projet trouvé</string>
     <string name="main_new_project">Nouveau projet</string>
     <string name="main_drawer_app_subtitle">IDE Android Studio</string>

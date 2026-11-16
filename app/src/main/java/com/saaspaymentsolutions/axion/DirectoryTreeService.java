@@ -1,5 +1,8 @@
 package com.saaspaymentsolutions.axion;
 
+import com.saaspaymentsolutions.axion.workspace.WorkspaceFileSystem;
+import com.saaspaymentsolutions.axion.workspace.WorkspacePath;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -59,6 +62,24 @@ public final class DirectoryTreeService {
         if (root == null || !root.exists()) {
             throw new IllegalArgumentException("The folder does not exist.");
         }
+        return buildDirectoryStrTool(fileTreeNode(root), root.getAbsolutePath());
+    }
+
+    /** Renders a directory tree directly from an active {@link WorkspaceFileSystem}. */
+    public static String getDirectoryStrTool(WorkspaceFileSystem fs, String relativePath) {
+        if (fs == null) {
+            throw new IllegalArgumentException("The workspace filesystem is unavailable.");
+        }
+        String norm = WorkspacePath.normalize(relativePath);
+        if (!norm.isEmpty() && (!fs.exists(norm) || !fs.isDirectory(norm))) {
+            throw new IllegalArgumentException("The folder does not exist.");
+        }
+        String rootName = norm.isEmpty() ? "." : WorkspacePath.getFilename(norm);
+        String headerPath = norm.isEmpty() ? "." : norm;
+        return buildDirectoryStrTool(workspaceTreeNode(fs, rootName, norm, true), headerPath);
+    }
+
+    private static String buildDirectoryStrTool(TreeNode root, String headerPath) {
         TreeResult result = computeAndStringifyDirectoryTree(
                 root,
                 PromptConstants.MAX_DIRSTR_CHARS_TOTAL_TOOL,
@@ -81,7 +102,7 @@ public final class DirectoryTreeService {
         if (content.length() > PromptConstants.MAX_DIRSTR_CHARS_TOTAL_TOOL) {
             content = content.substring(0, PromptConstants.MAX_DIRSTR_CHARS_TOTAL_TOOL);
         }
-        String answer = "Directory of " + root.getAbsolutePath() + ":\n" + content;
+        String answer = "Directory of " + headerPath + ":\n" + content;
         return result.wasCutOff ? answer + "\n...Result was truncated..." : answer;
     }
 
@@ -115,7 +136,7 @@ public final class DirectoryTreeService {
         return true;
     }
 
-    private static TreeResult computeAndStringifyDirectoryTree(File item, int maxChars, Counter fileCount,
+    private static TreeResult computeAndStringifyDirectoryTree(TreeNode item, int maxChars, Counter fileCount,
                                                                int maxDepth, int currentDepth,
                                                                int maxItemsPerDir) {
         if (currentDepth > maxDepth || fileCount.count >= MAX_FILES_TOTAL || maxChars <= 0) {
@@ -123,7 +144,7 @@ public final class DirectoryTreeService {
         }
 
         fileCount.count += 1;
-        String nodeLine = item.getName() + (item.isDirectory() ? "/" : "") + "\n";
+        String nodeLine = item.name() + (item.isDirectory() ? "/" : "") + "\n";
         if (nodeLine.length() > maxChars) {
             return new TreeResult("", true);
         }
@@ -132,11 +153,11 @@ public final class DirectoryTreeService {
         boolean wasCutOff = false;
         int remainingChars = maxChars - nodeLine.length();
 
-        if (item.isDirectory() && !shouldExcludeDirectory(item.getName())) {
-            File[] children = item.listFiles();
-            if (children != null && children.length > 0) {
+        if (item.isDirectory() && (currentDepth == 0 || !shouldExcludeDirectory(item.name()))) {
+            List<TreeNode> children = item.children();
+            if (!children.isEmpty()) {
                 TreeResult childrenResult = renderChildrenCombined(
-                        sortedChildren(children),
+                        children,
                         remainingChars,
                         "",
                         fileCount,
@@ -151,7 +172,7 @@ public final class DirectoryTreeService {
         return new TreeResult(content.toString(), wasCutOff);
     }
 
-    private static TreeResult renderChildrenCombined(List<File> children, int maxChars, String parentPrefix,
+    private static TreeResult renderChildrenCombined(List<TreeNode> children, int maxChars, String parentPrefix,
                                                      Counter fileCount, int maxDepth, int currentDepth,
                                                      int maxItemsPerDir) {
         int effectiveMaxItemsPerDir = currentDepth == 0 ? Integer.MAX_VALUE : maxItemsPerDir;
@@ -164,7 +185,7 @@ public final class DirectoryTreeService {
             return new TreeResult("", true);
         }
 
-        List<File> itemsToProcess = children;
+        List<TreeNode> itemsToProcess = children;
         boolean hasMoreItems = false;
         if (children.size() > effectiveMaxItemsPerDir) {
             itemsToProcess = children.subList(0, effectiveMaxItemsPerDir);
@@ -177,10 +198,10 @@ public final class DirectoryTreeService {
                 break;
             }
 
-            File child = itemsToProcess.get(i);
+            TreeNode child = itemsToProcess.get(i);
             boolean isLast = i == itemsToProcess.size() - 1 && !hasMoreItems;
             String branchSymbol = isLast ? "`-- " : "|-- ";
-            String childLine = parentPrefix + branchSymbol + child.getName() + (child.isDirectory() ? "/" : "") + "\n";
+            String childLine = parentPrefix + branchSymbol + child.name() + (child.isDirectory() ? "/" : "") + "\n";
 
             if (childLine.length() > remainingChars) {
                 childrenCutOff = true;
@@ -192,11 +213,11 @@ public final class DirectoryTreeService {
             fileCount.count += 1;
 
             String nextLevelPrefix = parentPrefix + (isLast ? "    " : "|   ");
-            if (child.isDirectory() && !shouldExcludeDirectory(child.getName())) {
-                File[] childFiles = child.listFiles();
-                if (childFiles != null && childFiles.length > 0) {
+            if (child.isDirectory() && !shouldExcludeDirectory(child.name())) {
+                List<TreeNode> childNodes = child.children();
+                if (!childNodes.isEmpty()) {
                     TreeResult grandChildrenResult = renderChildrenCombined(
-                            sortedChildren(childFiles),
+                            childNodes,
                             remainingChars,
                             nextLevelPrefix,
                             fileCount,
@@ -224,6 +245,77 @@ public final class DirectoryTreeService {
         }
 
         return new TreeResult(childrenContent.toString(), childrenCutOff);
+    }
+
+    private interface TreeNode {
+        String name();
+        boolean isDirectory();
+        List<TreeNode> children();
+    }
+
+    private static TreeNode fileTreeNode(final File file) {
+        return new TreeNode() {
+            @Override
+            public String name() {
+                return file.getName();
+            }
+
+            @Override
+            public boolean isDirectory() {
+                return file.isDirectory();
+            }
+
+            @Override
+            public List<TreeNode> children() {
+                File[] files = file.listFiles();
+                if (files == null || files.length == 0) {
+                    return Collections.emptyList();
+                }
+                List<File> sorted = sortedChildren(files);
+                List<TreeNode> nodes = new ArrayList<>(sorted.size());
+                for (File child : sorted) {
+                    nodes.add(fileTreeNode(child));
+                }
+                return nodes;
+            }
+        };
+    }
+
+    private static TreeNode workspaceTreeNode(final WorkspaceFileSystem fs,
+                                              final String name,
+                                              final String relativePath,
+                                              final boolean directory) {
+        return new TreeNode() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public boolean isDirectory() {
+                return directory;
+            }
+
+            @Override
+            public List<TreeNode> children() {
+                if (!directory) {
+                    return Collections.emptyList();
+                }
+                List<WorkspaceFileSystem.FileEntry> entries = fs.list(relativePath);
+                if (entries == null || entries.isEmpty()) {
+                    return Collections.emptyList();
+                }
+                List<WorkspaceFileSystem.FileEntry> sorted = new ArrayList<>(entries);
+                sorted.sort(Comparator
+                        .comparing((WorkspaceFileSystem.FileEntry e) -> !e.isDirectory())
+                        .thenComparing(WorkspaceFileSystem.FileEntry::getName, String.CASE_INSENSITIVE_ORDER));
+                List<TreeNode> nodes = new ArrayList<>(sorted.size());
+                for (WorkspaceFileSystem.FileEntry entry : sorted) {
+                    nodes.add(workspaceTreeNode(fs, entry.getName(), entry.getRelativePath(), entry.isDirectory()));
+                }
+                return nodes;
+            }
+        };
     }
 
     private static List<File> sortedChildren(File[] children) {

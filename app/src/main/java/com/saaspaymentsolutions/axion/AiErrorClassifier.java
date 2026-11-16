@@ -265,9 +265,21 @@ public class AiErrorClassifier {
         }
         
         String errorLower = errorBody.toLowerCase(Locale.ROOT);
-        
+
+        // Cota zerada, esgotamento diário (RPD) ou bloqueio de faturamento real não recuperam esperando segundos.
+        if (AiRetryController.isPermanentQuotaError(errorBody)) {
+            return UserFacingError.builder()
+                    .title(context.getString(R.string.ai_error_account_limit_title))
+                    .message(context.getString(R.string.ai_error_account_limit_message))
+                    .actionLabel(context.getString(R.string.ai_action_check_plan))
+                    .canRetry(false)
+                    .technicalCode("HTTP 429 - insufficient_quota")
+                    .technicalDetails(errorBody)
+                    .build();
+        }
+
         // Provedor temporariamente ocupado
-        if (errorLower.contains("provider_rate_limited") || 
+        if (errorLower.contains("provider_rate_limited") ||
             errorLower.contains("provider is currently overloaded")) {
             return UserFacingError.builder()
                     .title(context.getString(R.string.ai_error_provider_busy_title))
@@ -278,11 +290,13 @@ public class AiErrorClassifier {
                     .technicalDetails(errorBody)
                     .build();
         }
-        
-        // Limite de solicitações por minuto
+
+        // Limite temporário de solicitações por minuto (incluindo Free Tier RPM com retryDelay do Gemini)
         if (errorLower.contains("rate_limit_exceeded") ||
             errorLower.contains("requests per minute") ||
-            errorLower.contains("rpm")) {
+            errorLower.contains("rpm") ||
+            errorLower.contains("retrydelay") ||
+            errorLower.contains("please retry in")) {
             return UserFacingError.builder()
                     .title(context.getString(R.string.ai_error_temporary_limit_title))
                     .message(context.getString(R.string.ai_error_temporary_limit_message))
@@ -292,7 +306,7 @@ public class AiErrorClassifier {
                     .technicalDetails(errorBody)
                     .build();
         }
-        
+
         // Limite de tokens por minuto
         if (errorLower.contains("tokens per minute") ||
             errorLower.contains("tpm") ||
@@ -306,8 +320,8 @@ public class AiErrorClassifier {
                     .technicalDetails(errorBody)
                     .build();
         }
-        
-        // Limite da conta ou plano
+
+        // Limite da conta ou plano (fallback quando não há sinalização de janela por minuto)
         if (errorLower.contains("insufficient_quota") ||
             errorLower.contains("quota exceeded") ||
             errorLower.contains("billing") ||

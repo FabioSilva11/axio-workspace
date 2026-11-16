@@ -116,7 +116,9 @@ public final class ProjectSnapshot {
         }
         sb.append("Any field marked UNKNOWN was not verified yet — discover the real value ");
         sb.append("with the available tools (search/read) before using it. Never guess package ");
-        sb.append("names, namespaces, application ids, classes or paths.\n");
+        sb.append("names, namespaces, application ids, classes or paths. ");
+        sb.append("For file/folder tool calls, pass paths relative to cwd (e.g. \"styles.css\", ");
+        sb.append("\"src/app.js\") without prefixing cwd or a leading \"/\".\n");
         sb.append("</workspace_snapshot>");
         return sb.toString();
     }

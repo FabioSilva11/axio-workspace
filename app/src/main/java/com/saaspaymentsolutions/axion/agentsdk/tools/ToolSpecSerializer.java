@@ -408,10 +408,20 @@ public final class ToolSpecSerializer {
         if (reg.spec().type() == ToolSpec.Type.FREEFORM) {
             FreeformToolSpec freeform = (FreeformToolSpec) reg.spec();
             try {
+                // Expose an explicit string parameter for function-only transports so
+                // strict OpenAI-compatible providers accept the schema and return {"patch": "..."}.
+                JSONObject patchProp = new JSONObject()
+                        .put("type", "string")
+                        .put("description", "Unified patch document starting with '*** Begin Patch' and ending with '*** End Patch'.");
+                JSONObject parameters = new JSONObject()
+                        .put("type", "object")
+                        .put("properties", new JSONObject().put("patch", patchProp))
+                        .put("required", new JSONArray().put("patch"))
+                        .put("additionalProperties", false);
                 JSONObject function = new JSONObject()
                         .put("name", freeform.qualifiedName())
                         .put("description", freeform.description())
-                        .put("parameters", new JSONObject().put("type", "object"));
+                        .put("parameters", parameters);
                 return new JSONObject().put("type", "function").put("function", function);
             } catch (org.json.JSONException e) {
                 return null;

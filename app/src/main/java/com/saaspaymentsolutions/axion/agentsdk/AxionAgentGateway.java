@@ -169,6 +169,7 @@ public final class AxionAgentGateway implements AgentLlmGateway, AgentLlmGateway
         }
         ContextBuilder.Result request = builder.build(latestUserText(messages), chatMode, providerId);
 
+        final String turnGroupId = java.util.UUID.randomUUID().toString();
         final CountDownLatch done = new CountDownLatch(1);
         final StringBuilder content = new StringBuilder();
         final StringBuilder reasoning = new StringBuilder();
@@ -207,8 +208,18 @@ public final class AxionAgentGateway implements AgentLlmGateway, AgentLlmGateway
 
             @Override
             public void onToolCall(String name, String arguments, String id) {
+                onToolCall(name, arguments, id, "");
+            }
+
+            @Override
+            public void onToolCall(String name, String arguments, String id, String thoughtSignature) {
                 if (name != null && !name.isEmpty()) {
-                    toolCalls.add(new ToolCall(name, arguments == null ? "{}" : arguments, id));
+                    toolCalls.add(new ToolCall(
+                            name,
+                            arguments == null ? "{}" : arguments,
+                            id,
+                            thoughtSignature,
+                            turnGroupId));
                 }
             }
 

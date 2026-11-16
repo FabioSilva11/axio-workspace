@@ -25,15 +25,12 @@ internal class SqliteChatPagingSource(
 
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, ChatPagingItem> {
         return try {
-            val showAds = true
             val requestedStart = params.key
             val window = storage.loadPagingWindow(
                 projectId,
                 threadId,
                 requestedStart ?: -1,
-                params.loadSize,
-                showAds,
-                8 /* AD_EVERY */
+                params.loadSize
             )
             val start = window.start
             val end = start + window.items.size

@@ -265,7 +265,10 @@ public final class AgentRuntime {
 
                 if (structuredCalls.isEmpty()) {
                     if (assistantText.isEmpty()) {
-                        String reason = "LLM returned an empty turn.";
+                        String reason = (turn.isFailed() && turn.errorMessage() != null
+                                && !turn.errorMessage().trim().isEmpty())
+                                ? turn.errorMessage().trim()
+                                : "LLM returned an empty turn.";
                         emit(new AgentEvent.Error(scId, reason));
                         session.setStatus(AgentSession.Status.FAILED);
                         emit(new AgentEvent.RunCompleted(scId, false, reason));
@@ -669,6 +672,7 @@ public final class AgentRuntime {
         synchronized (history) {
             ChatMessage existing = findToolMessageById(history, call.getId());
             if (existing != null) {
+                existing.setGeminiToolMetadata(call.getThoughtSignature(), call.getTurnGroupId());
                 existing.setToolResult(output);
                 existing.setToolRunning(false);
                 existing.setToolError(isError);
@@ -681,6 +685,7 @@ public final class AgentRuntime {
             toolMessage.setToolName(call.getName());
             toolMessage.setToolArgs(call.getArguments());
             toolMessage.setToolId(call.getId());
+            toolMessage.setGeminiToolMetadata(call.getThoughtSignature(), call.getTurnGroupId());
             toolMessage.setToolRunning(false);
             toolMessage.setToolResult(output);
             toolMessage.setToolError(isError);

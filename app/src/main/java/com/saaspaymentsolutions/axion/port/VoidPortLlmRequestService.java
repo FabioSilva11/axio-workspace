@@ -16,6 +16,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import com.saaspaymentsolutions.axion.AiChatSettingsHelper;
+import com.saaspaymentsolutions.axion.AiRetryController;
 import com.saaspaymentsolutions.axion.SecurePrefs;
 import com.saaspaymentsolutions.axion.SslUtils;
 import com.saaspaymentsolutions.axion.port.VoidPortLlmMessage.ProviderConfig;
@@ -54,23 +55,91 @@ public final class VoidPortLlmRequestService {
             throw new Exception("Context unavailable.");
         }
         SharedPreferences prefs = SecurePrefs.of(context);
-        String providerId = prefs.getString(AiChatSettingsHelper.PREF_CURRENT_PROVIDER, "groq");
-        String modelName = prefs.getString(AiChatSettingsHelper.PREF_CURRENT_MODEL, "llama-3.1-8b-instant");
+        String providerId = BuiltInGeminiConfig.PROVIDER_ID;
+        String modelName = prefs.getString(AiChatSettingsHelper.PREF_CURRENT_MODEL, BuiltInGeminiConfig.DEFAULT_MODEL);
+        if (modelName == null || modelName.trim().isEmpty()) {
+            modelName = BuiltInGeminiConfig.DEFAULT_MODEL;
+        }
         ProviderConfig providerConfig = VoidPortLlmMessage.resolveProviderConfig(prefs, providerId);
         if (providerConfig == null) {
             throw new Exception("Unsupported provider: " + providerId);
-        }
-        if (!AiChatSettingsHelper.isProviderConfigured(prefs, providerId)) {
-            throw new Exception("Provider not enabled or API key missing: " + providerId);
         }
         if (providerConfig.baseUrl.isEmpty()) {
             throw new Exception("Provider endpoint is missing: " + providerId);
         }
 
-        String text = providerConfig.family == ProviderFamily.ANTHROPIC
-                ? completeAnthropic(providerConfig, modelName, systemPrompt, userPrompt, maxTokens, temperature, stopTokens)
-                : completeOpenAiCompatible(providerConfig, modelName, systemPrompt, userPrompt, maxTokens, temperature, stopTokens);
+        String text = completeGemini(providerConfig, modelName, systemPrompt, userPrompt, maxTokens, temperature, stopTokens);
         return new TextResult(providerId, modelName, text);
+    }
+
+    private static String completeGemini(ProviderConfig providerConfig, String modelName,
+                                         String systemPrompt, String userPrompt, int maxTokens,
+                                         double temperature, List<String> stopTokens) throws Exception {
+        String normalizedModel = BuiltInGeminiConfig.normalizeModelId(modelName);
+        if (normalizedModel.isEmpty()) {
+            normalizedModel = BuiltInGeminiConfig.DEFAULT_MODEL;
+        }
+        JSONObject body = new JSONObject();
+        if (!safe(systemPrompt).isEmpty()) {
+            body.put("systemInstruction", new JSONObject().put("parts",
+                    new JSONArray().put(new JSONObject().put("text", systemPrompt))));
+        }
+        body.put("contents", new JSONArray().put(new JSONObject()
+                .put("role", "user")
+                .put("parts", new JSONArray().put(new JSONObject().put("text", safe(userPrompt))))));
+        JSONObject genConfig = new JSONObject()
+                .put("temperature", temperature)
+                .put("maxOutputTokens", Math.max(1, maxTokens));
+        JSONArray stops = stopArray(stopTokens);
+        if (stops.length() > 0) {
+            genConfig.put("stopSequences", stops);
+        }
+        body.put("generationConfig", genConfig);
+
+        String base = providerConfig.baseUrl.endsWith("/")
+                ? providerConfig.baseUrl.substring(0, providerConfig.baseUrl.length() - 1)
+                : providerConfig.baseUrl;
+        String url = base + "/models/" + normalizedModel + ":generateContent";
+        java.util.Set<String> attemptedKeys = new java.util.HashSet<>();
+        String apiKey = providerConfig.apiKey;
+        for (int attempt = 0; attempt < BuiltInGeminiConfig.getKeyCount(); attempt++) {
+            attemptedKeys.add(apiKey);
+            Request request = new Request.Builder()
+                    .url(url)
+                    .header("x-goog-api-key", apiKey)
+                    .post(RequestBody.create(body.toString(), JSON_MEDIA_TYPE))
+                    .build();
+            try (Response response = CLIENT.newCall(request).execute()) {
+                String responseBody = response.body() != null ? response.body().string() : "";
+                if (!response.isSuccessful()) {
+                    if (BuiltInGeminiConfig.isKeyFailure(response.code(), responseBody)) {
+                        BuiltInGeminiConfig.reportKeyFailure(apiKey, response.code(), responseBody,
+                                AiRetryController.resolveRetryAfterSeconds(response.header("Retry-After"), responseBody));
+                        String nextKey = BuiltInGeminiConfig.getNextAlternativeKey(apiKey, attemptedKeys);
+                        if (nextKey != null && !nextKey.isEmpty()) {
+                            apiKey = nextKey;
+                            continue;
+                        }
+                    }
+                    throw new Exception("LLM request failed (" + response.code() + "): " + responseBody);
+                }
+                BuiltInGeminiConfig.markKeySuccess(apiKey);
+                JSONObject json = new JSONObject(responseBody);
+                JSONArray candidates = json.optJSONArray("candidates");
+                JSONObject candidate = candidates == null || candidates.length() == 0 ? null : candidates.optJSONObject(0);
+                JSONObject content = candidate == null ? null : candidate.optJSONObject("content");
+                JSONArray parts = content == null ? null : content.optJSONArray("parts");
+                StringBuilder out = new StringBuilder();
+                for (int i = 0; parts != null && i < parts.length(); i++) {
+                    JSONObject part = parts.optJSONObject(i);
+                    if (part != null && !part.optBoolean("thought", false)) {
+                        out.append(part.optString("text", ""));
+                    }
+                }
+                return out.toString().trim();
+            }
+        }
+        throw new Exception("All configured Gemini API keys failed.");
     }
 
     private static String completeOpenAiCompatible(ProviderConfig providerConfig, String modelName,

@@ -8,13 +8,22 @@ public final class ToolCall {
     private final String name;
     private final String arguments;
     private final String id;
+    private final String thoughtSignature;
+    private final String turnGroupId;
 
     public ToolCall(String name, String arguments, String id) {
+        this(name, arguments, id, "", "");
+    }
+
+    public ToolCall(String name, String arguments, String id,
+                    String thoughtSignature, String turnGroupId) {
         this.name = name == null ? "" : name.trim();
         this.arguments = normalizeArguments(arguments);
         this.id = id == null || id.trim().isEmpty()
                 ? "tool_" + UUID.randomUUID()
                 : id.trim();
+        this.thoughtSignature = thoughtSignature == null ? "" : thoughtSignature.trim();
+        this.turnGroupId = turnGroupId == null ? "" : turnGroupId.trim();
     }
 
     public String getName() {
@@ -27,6 +36,18 @@ public final class ToolCall {
 
     public String getId() {
         return id;
+    }
+
+    public String getThoughtSignature() {
+        return thoughtSignature;
+    }
+
+    public String getTurnGroupId() {
+        return turnGroupId;
+    }
+
+    public ToolCall withTurnGroupId(String turnGroupId) {
+        return new ToolCall(name, arguments, id, thoughtSignature, turnGroupId);
     }
 
     public boolean isValid() {

@@ -33,13 +33,52 @@ public final class ApplyPatchExecutor implements ToolExecutor {
 
     @Override
     public AgentToolResult execute(ToolExecutionContext ctx) {
-        String patch = ctx.freeformInput() == null ? "" : ctx.freeformInput();
+        String raw = ctx.freeformInput();
+        if ((raw == null || raw.trim().isEmpty()) && ctx.functionArguments() != null) {
+            raw = ctx.functionArguments().toString();
+        }
+        String patch = unwrapPatchInput(raw);
         if (patch.trim().isEmpty()) {
             return AgentToolResult.error(
-                    "Error: the patch document is empty. Send the patch text as the tool input "
-                            + "(a FREEFORM tool: do not wrap the patch in JSON).");
+                    "Error: the patch document is empty. Provide a valid '*** Begin Patch' document.");
         }
         ApplyPatchTool tool = factory.create(ctx.runContext(), ctx.events(), ctx.scId());
         return tool.apply(ctx.runContext(), patch);
+    }
+
+    static String unwrapPatchInput(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (!trimmed.startsWith("{")) {
+            return raw;
+        }
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject(trimmed);
+            String[] candidateKeys = {"patch", "input", "diff", "content"};
+            for (String key : candidateKeys) {
+                String value = obj.optString(key, "");
+                if (!value.trim().isEmpty()) {
+                    return value;
+                }
+            }
+            java.util.Iterator<String> keys = obj.keys();
+            String singleValue = "";
+            int stringCount = 0;
+            while (keys.hasNext()) {
+                Object val = obj.opt(keys.next());
+                if (val instanceof String && !((String) val).trim().isEmpty()) {
+                    singleValue = (String) val;
+                    stringCount++;
+                }
+            }
+            if (stringCount == 1) {
+                return singleValue;
+            }
+        } catch (org.json.JSONException ignored) {
+            // Fall back to raw patch text when input starts with '{' but is not JSON.
+        }
+        return raw;
     }
 }

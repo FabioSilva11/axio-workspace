@@ -84,9 +84,11 @@ final class AiStreamingTransport {
                     return;
                 }
                 if (!response.isSuccessful()) {
+                    String retryAfterHeader = response.header("Retry-After");
                     String errorBody = response.body() != null ? response.body().string() : "";
                     requestHandle.clear(respondedCall);
-                    long retryAfterSeconds = AiRetryController.parseRetryAfter(response.header("Retry-After"));
+                    long retryAfterSeconds = AiRetryController.resolveRetryAfterSeconds(
+                            retryAfterHeader, errorBody);
                     AiRetryController.RetryDecision decision = retryController.shouldRetry(
                             retryCount + 1, response.code(), errorBody,
                             retryAfterSeconds, false);
@@ -116,7 +118,10 @@ final class AiStreamingTransport {
                                 decision, requestHandle);
                         return;
                     }
-                    listener.onError("Stream reading error", error);
+                    String detail = (error != null && error.getMessage() != null && !error.getMessage().trim().isEmpty())
+                            ? error.getMessage()
+                            : "Stream reading error";
+                    listener.onError(detail, error);
                 } finally {
                     requestHandle.clear(respondedCall);
                 }

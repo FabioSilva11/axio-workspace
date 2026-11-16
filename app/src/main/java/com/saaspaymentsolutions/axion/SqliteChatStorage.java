@@ -572,16 +572,15 @@ public final class SqliteChatStorage extends SQLiteOpenHelper {
         }
     }
 
-    /** Loads one virtual adapter window, including stable ad slots for free accounts. */
+    /** Loads one paged message window without inserting ad slots. */
     public PagingWindow loadPagingWindow(String scId, String threadId, int requestedStart,
-                                         int loadSize, boolean showAds, int adEvery) {
+                                         int loadSize) {
         storageLock.lock();
         try {
             SQLiteDatabase db = getReadableDatabase();
             String resolvedThread = resolveThreadIdLocked(db, scId, threadId);
             if (resolvedThread == null) return new PagingWindow(0, 0, Collections.emptyList());
-            int messageCount = countMessagesLocked(db, scId, resolvedThread);
-            int totalCount = ChatMessagePositionMapper.itemCount(messageCount, showAds, adEvery);
+            int totalCount = countMessagesLocked(db, scId, resolvedThread);
             int safeLoadSize = Math.max(1, loadSize);
             int start = requestedStart < 0 || requestedStart >= totalCount
                     ? Math.max(0, totalCount - safeLoadSize)
@@ -589,39 +588,17 @@ public final class SqliteChatStorage extends SQLiteOpenHelper {
             int end = Math.min(totalCount, start + safeLoadSize);
             if (start >= end) return new PagingWindow(start, totalCount, Collections.emptyList());
 
-            int minOrdinal = Integer.MAX_VALUE;
-            int maxOrdinal = -1;
-            for (int position = start; position < end; position++) {
-                if (!ChatMessagePositionMapper.isAdPosition(position, messageCount, showAds, adEvery)) {
-                    int ordinal = ChatMessagePositionMapper.messageIndexInPage(position, showAds, adEvery);
-                    minOrdinal = Math.min(minOrdinal, ordinal);
-                    maxOrdinal = Math.max(maxOrdinal, ordinal);
-                }
-            }
-            Map<Integer, ChatPagingItem> messagesByOrdinal = new HashMap<>();
-            if (maxOrdinal >= minOrdinal) {
-                try (Cursor cursor = db.query(TABLE_MESSAGES, null,
-                        "project_id = ? AND thread_id = ? AND ordinal BETWEEN ? AND ?",
-                        new String[]{safe(scId, ""), resolvedThread,
-                                String.valueOf(minOrdinal), String.valueOf(maxOrdinal)},
-                        null, null, "ordinal ASC")) {
-                    while (cursor.moveToNext()) {
-                        int ordinal = intColumn(cursor, "ordinal");
-                        ChatMessage message = messageFromCursor(cursor);
-                        messagesByOrdinal.put(ordinal, ChatPagingItem.message(
-                                resolvedThread, ordinal, message, longColumn(cursor, "content_version")));
-                    }
-                }
-            }
-
             List<ChatPagingItem> items = new ArrayList<>(end - start);
-            for (int position = start; position < end; position++) {
-                if (ChatMessagePositionMapper.isAdPosition(position, messageCount, showAds, adEvery)) {
-                    items.add(ChatPagingItem.ad(resolvedThread, position / (adEvery + 1)));
-                } else {
-                    int ordinal = ChatMessagePositionMapper.messageIndexInPage(position, showAds, adEvery);
-                    ChatPagingItem item = messagesByOrdinal.get(ordinal);
-                    if (item != null) items.add(item);
+            try (Cursor cursor = db.query(TABLE_MESSAGES, null,
+                    "project_id = ? AND thread_id = ? AND ordinal BETWEEN ? AND ?",
+                    new String[]{safe(scId, ""), resolvedThread,
+                            String.valueOf(start), String.valueOf(end - 1)},
+                    null, null, "ordinal ASC")) {
+                while (cursor.moveToNext()) {
+                    int ordinal = intColumn(cursor, "ordinal");
+                    ChatMessage message = messageFromCursor(cursor);
+                    items.add(ChatPagingItem.message(
+                            resolvedThread, ordinal, message, longColumn(cursor, "content_version")));
                 }
             }
             return new PagingWindow(start, totalCount, items);

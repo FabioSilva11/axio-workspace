@@ -80,6 +80,7 @@ import com.saaspaymentsolutions.axion.ProjectManager;
 import com.saaspaymentsolutions.axion.MapUtils;
 import com.saaspaymentsolutions.axion.R;
 import com.saaspaymentsolutions.axion.TranslationFunction;
+import com.saaspaymentsolutions.axion.port.BuiltInGeminiConfig;
 import com.saaspaymentsolutions.axion.port.VoidPortChatThreadService;
 import com.saaspaymentsolutions.axion.port.VoidPortConvertToLlmMessageService;
 import com.saaspaymentsolutions.axion.port.VoidPortModelCapabilities;
@@ -89,6 +90,9 @@ import com.saaspaymentsolutions.axion.port.VoidPortScmService;
 import com.saaspaymentsolutions.axion.port.VoidPortSettings;
 import com.saaspaymentsolutions.axion.analytics.AxionAnalytics;
 import com.saaspaymentsolutions.axion.agent.MultiAgentPolicy;
+import com.saaspaymentsolutions.axion.workspace.Workspace;
+import com.saaspaymentsolutions.axion.workspace.WorkspaceManager;
+import com.saaspaymentsolutions.axion.workspace.WorkspaceRepository;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -222,11 +226,12 @@ public class ChatActivity extends BaseAppCompatActivity {
 
         long setupTime = System.currentTimeMillis();
         setupViews();
+        loadProjectInfo();
         bindPagingThread(true);
         Log.d("ChatActivity", "onCreate: setupViews em " + (System.currentTimeMillis() - setupTime) + "ms (total: " + (System.currentTimeMillis() - startTime) + "ms)");
         
         refreshManagedAiState(false);
-        loadProjectInfo();
+        refreshGeminiModelsOnOpen();
         Log.d("ChatActivity", "=== onCreate: CONCLUÍDO em " + (System.currentTimeMillis() - startTime) + "ms ===");
 
         // Inicializar o runtime v2 (AgentRuntime + AxionAgentGateway) e o
@@ -949,8 +954,23 @@ public class ChatActivity extends BaseAppCompatActivity {
                                     modelId)));
             updateModelUI();
             updateThreadSummary();
-            String selectedLabel = providerId + " / " + modelId;
-            Toast.makeText(this, getString(R.string.chat_model_changed, selectedLabel), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.chat_model_changed, modelId), Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void refreshGeminiModelsOnOpen() {
+        VoidPortRefreshModelService.refreshProviderAsync(this, BuiltInGeminiConfig.PROVIDER_ID, true, result -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (result != null && result.state == VoidPortRefreshModelService.RefreshState.FINISHED) {
+                ChatFlowLogger.event("models", "auto_refresh_done",
+                        "count=" + (result.models == null ? 0 : result.models.size()));
+                updateModelUI();
+            } else {
+                ChatFlowLogger.event("models", "auto_refresh_error",
+                        result == null ? "null" : result.error);
+            }
         });
     }
 
@@ -1335,6 +1355,18 @@ public class ChatActivity extends BaseAppCompatActivity {
             projectDisplayName = projectName;
             if (getSupportActionBar() != null) {
                 getSupportActionBar().setTitle(getString(R.string.chat_title_with_project, projectName));
+            }
+            return;
+        }
+        WorkspaceManager.getFileSystemForWorkspace(this, sc_id);
+        Workspace activeWorkspace = WorkspaceManager.getActiveWorkspace();
+        if (activeWorkspace == null || !sc_id.equals(activeWorkspace.getId())) {
+            activeWorkspace = new WorkspaceRepository(this).getById(sc_id);
+        }
+        if (activeWorkspace != null && ChatMessage.hasVisibleText(activeWorkspace.getName())) {
+            projectDisplayName = activeWorkspace.getName();
+            if (getSupportActionBar() != null) {
+                getSupportActionBar().setTitle(getString(R.string.chat_title_with_project, projectDisplayName));
             }
         } else {
             projectDisplayName = getString(R.string.chat_default_project_name);
@@ -2989,15 +3021,13 @@ public class ChatActivity extends BaseAppCompatActivity {
 
     private void refreshLocalModels() {
         Toast.makeText(this, R.string.chat_model_refresh_started, Toast.LENGTH_SHORT).show();
-        for (String provider : new String[]{"ollama", "vllm", "lm_studio"}) {
-            VoidPortRefreshModelService.refreshProviderAsync(this, provider, true, result -> {
-                updateModelUI();
-                String message = result.state == VoidPortRefreshModelService.RefreshState.FINISHED
-                        ? getString(R.string.chat_model_refresh_done, result.providerId, result.models.size())
-                        : getString(R.string.chat_model_refresh_error, result.providerId, result.error);
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-            });
-        }
+        VoidPortRefreshModelService.refreshProviderAsync(this, BuiltInGeminiConfig.PROVIDER_ID, true, result -> {
+            updateModelUI();
+            String message = result.state == VoidPortRefreshModelService.RefreshState.FINISHED
+                    ? getString(R.string.chat_model_refresh_done, BuiltInGeminiConfig.PROVIDER_LABEL, result.models.size())
+                    : getString(R.string.chat_model_refresh_error, BuiltInGeminiConfig.PROVIDER_LABEL, result.error);
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void clearChat() {

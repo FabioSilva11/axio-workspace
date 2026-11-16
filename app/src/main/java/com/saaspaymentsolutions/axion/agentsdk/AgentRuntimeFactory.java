@@ -38,7 +38,7 @@ public final class AgentRuntimeFactory {
         android.content.SharedPreferences prefs =
                 context == null ? null : com.saaspaymentsolutions.axion.port.VoidPortSettings.prefs(context);
         return createForChatWithGateway(gateway, prefs,
-                com.saaspaymentsolutions.axion.skills.SkillManager.appFlow(context));
+                com.saaspaymentsolutions.axion.skills.SkillManager.appFlow(context), context);
     }
 
     /**
@@ -79,6 +79,15 @@ public final class AgentRuntimeFactory {
             com.saaspaymentsolutions.axion.agentsdk.AgentLlmGateway gateway,
             android.content.SharedPreferences mcpPrefs,
             com.saaspaymentsolutions.axion.skills.SkillFlow skills) {
+        return createForChatWithGateway(gateway, mcpPrefs, skills, null);
+    }
+
+    /** Production overload that supplies Android context to native UI tools. */
+    public static AgentRuntime createForChatWithGateway(
+            com.saaspaymentsolutions.axion.agentsdk.AgentLlmGateway gateway,
+            android.content.SharedPreferences mcpPrefs,
+            com.saaspaymentsolutions.axion.skills.SkillFlow skills,
+            Context androidContext) {
         // Item 16: the interactive resolver is the explicit approval
         // protocol — requests are resolved by requestId from the UI thread.
         ApprovalHandler.Resolver approvals = new ApprovalHandler.Resolver();
@@ -99,6 +108,8 @@ public final class AgentRuntimeFactory {
         // emulate them through exec_command/shell (see ToolSelectionPolicy).
         com.saaspaymentsolutions.axion.agentsdk.tools.WorkspaceToolProvider.registerWorkspaceMutationTools(
                 registry);
+        com.saaspaymentsolutions.axion.agentsdk.tools.WorkspaceToolProvider.registerOpenLocalPageTool(
+                registry, androidContext);
         com.saaspaymentsolutions.axion.agentsdk.tools.McpToolSource.discover(mcpPrefs, registry);
         // Item (permission model): the safe default WORKSPACE + ON_REQUEST.
         // Reads run automatically; workspace writes / shell / network ask the
@@ -109,6 +120,7 @@ public final class AgentRuntimeFactory {
                 .permissions(new PermissionLayer(approvals, events))
                 .toolRegistry(registry)
                 .skills(skills)
+                .maxTurns(200)
                 // Removed: expectFileMutations(true) - Codex alignment
                 // The runtime no longer forces mutations for all chats.
                 // Text-only responses are valid for read-only queries.

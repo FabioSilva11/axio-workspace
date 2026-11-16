@@ -15,6 +15,11 @@ if (googleServicesJson.exists()) {
     logger.warn('google-services.json não encontrado: compilando sem Firebase.')
 }
 
+// Gemini keys can be overridden with a local Gradle property (`GEMINI_API_KEYS`)
+// or environment variable without changing the default pool below.
+def geminiApiKeys = (findProperty('GEMINI_API_KEYS') ?: System.getenv('GEMINI_API_KEYS') ?: 'AQ.Ab8RN6Lurmvr0Tca1eJPcS0wf-6AdP8Auo4ZsuZrNSUv7AzrmA,AIzaSyDNNaXNsalS0fY0ZIvAzoQyWniEn1PIU_U,AQ.Ab8RN6JH5MF5Um3Y6F0L01_SQ3gVcIeY1pZd3g0p3OD7QgnqMg').toString()
+def escapedGeminiApiKeys = geminiApiKeys.replace('\\', '\\\\').replace('"', '\\"')
+
 android {
     namespace 'com.saaspaymentsolutions.axion'
     compileSdk 35
@@ -25,6 +30,8 @@ android {
         targetSdk 35
         versionCode 2
         versionName "1.1"
+
+        buildConfigField 'String', 'GEMINI_API_KEYS', "\"${escapedGeminiApiKeys}\""
 
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
@@ -134,7 +141,6 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation platform('com.google.firebase:firebase-bom:34.16.0')
     implementation 'com.google.firebase:firebase-analytics'
-    implementation 'com.google.android.gms:play-services-ads:25.4.0'
     implementation 'io.noties.markwon:core:4.6.2'
     implementation 'dev.chrisbanes.insetter:insetter:0.6.1'
     implementation 'io.github.Rosemoe.sora-editor:editor:0.23.4'

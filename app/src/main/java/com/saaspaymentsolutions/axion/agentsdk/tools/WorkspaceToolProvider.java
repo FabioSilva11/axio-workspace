@@ -1,5 +1,7 @@
 package com.saaspaymentsolutions.axion.agentsdk.tools;
 
+import android.content.Context;
+
 import com.saaspaymentsolutions.axion.agentsdk.AgentToolResult;
 import com.saaspaymentsolutions.axion.agentsdk.ApprovalHandler;
 import com.saaspaymentsolutions.axion.agentsdk.RunContext;
@@ -82,6 +84,33 @@ public final class WorkspaceToolProvider {
                         context.filesystem());
             }
         }, approvalHandler);
+    }
+
+    /** Registers the Android-native local page preview action for production chats. */
+    public static void registerOpenLocalPageTool(AxionToolRegistry registry, Context context) {
+        if (registry == null || context == null) {
+            return;
+        }
+        Map<String, ToolJsonSchema> properties = ToolJsonSchema.properties()
+                .put("path", ToolJsonSchema.string(
+                        "Workspace-relative .html, .htm, .xhtml, or .svg file, or a folder containing index.html. "
+                                + "For example todo-app/sol.html or todo-app/."))
+                .build();
+        ToolRegistration registration = ToolRegistration.builder(ToolSpec.function(
+                        ToolName.plain("open_local_page"),
+                        "Runs a local web page in Axion's built-in preview Activity. Supports HTML, CSS, "
+                                + "JavaScript, SVG, images, fonts, audio, video, and JSON assets from the page's "
+                                + "folder. A folder path opens its index.html, index.htm, or index.xhtml. "
+                                + "The preview captures JavaScript console errors, uncaught exceptions, "
+                                + "failed local assets, and HTTP failures, and lets the user copy the log. "
+                                + "Use workspace-relative paths; do not use shell commands or file:// URIs.",
+                        ToolJsonSchema.object(properties, Collections.singletonList("path"), false).toJson()))
+                .executor(new OpenLocalPageExecutor(context))
+                .source("core")
+                .requiresApproval(true)
+                .capability(com.saaspaymentsolutions.axion.agentsdk.ToolCapability.EXTERNAL_ACCESS)
+                .build();
+        registry.register(registration);
     }
 
     // ------------------------------------------------------------------
@@ -235,7 +264,29 @@ public final class WorkspaceToolProvider {
         public AgentToolResult execute(ToolExecutionContext context) {
             String result = com.saaspaymentsolutions.axion.port.VoidPortToolsService.executeTool(
                     context.scId(), toolName, context.functionArguments());
+            if (isToolErrorOutput(result)) {
+                return AgentToolResult.error(result);
+            }
             return AgentToolResult.success(result);
+        }
+
+        private static boolean isToolErrorOutput(String result) {
+            if (result == null) {
+                return true;
+            }
+            String lower = result.trim().toLowerCase(java.util.Locale.ROOT);
+            return lower.startsWith("erro:")
+                    || lower.startsWith("erro ")
+                    || lower.startsWith("error:")
+                    || lower.startsWith("error ")
+                    || lower.startsWith("blocked:")
+                    || lower.startsWith("cannot ")
+                    || lower.startsWith("file not found")
+                    || lower.startsWith("diretorio nao encontrado")
+                    || lower.startsWith("diretório não encontrado")
+                    || lower.startsWith("arquivo nao encontrado")
+                    || lower.startsWith("arquivo não encontrado")
+                    || lower.startsWith("falha ao");
         }
     }
 

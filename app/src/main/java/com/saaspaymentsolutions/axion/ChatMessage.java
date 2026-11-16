@@ -1,8 +1,10 @@
 package com.saaspaymentsolutions.axion;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -330,6 +332,49 @@ public class ChatMessage {
 
     public void setAnthropicReasoningJson(@Nullable String anthropicReasoningJson) {
         this.anthropicReasoningJson = anthropicReasoningJson;
+    }
+
+    public void setGeminiToolMetadata(@Nullable String thoughtSignature, @Nullable String turnGroupId) {
+        String sig = thoughtSignature == null ? "" : thoughtSignature.trim();
+        String group = turnGroupId == null ? "" : turnGroupId.trim();
+        if (sig.isEmpty() && group.isEmpty() && !hasVisibleText(anthropicReasoningJson)) {
+            return;
+        }
+        try {
+            JSONObject obj = hasVisibleText(anthropicReasoningJson)
+                    ? new JSONObject(anthropicReasoningJson)
+                    : new JSONObject();
+            if (!sig.isEmpty()) {
+                obj.put("geminiThoughtSignature", sig);
+            }
+            if (!group.isEmpty()) {
+                obj.put("geminiTurnGroupId", group);
+            }
+            this.anthropicReasoningJson = obj.length() > 0 ? obj.toString() : null;
+        } catch (Exception ignored) {
+        }
+    }
+
+    @NonNull
+    public String getGeminiThoughtSignature() {
+        return readGeminiMetadataField("geminiThoughtSignature");
+    }
+
+    @NonNull
+    public String getGeminiTurnGroupId() {
+        return readGeminiMetadataField("geminiTurnGroupId");
+    }
+
+    @NonNull
+    private String readGeminiMetadataField(String key) {
+        if (!hasVisibleText(anthropicReasoningJson)) {
+            return "";
+        }
+        try {
+            return new JSONObject(anthropicReasoningJson).optString(key, "").trim();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     public boolean isReasoningExpanded() {

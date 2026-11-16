@@ -25,9 +25,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import com.saaspaymentsolutions.axion.port.BuiltInGeminiConfig;
+import com.saaspaymentsolutions.axion.port.VoidPortRefreshModelService;
 import com.saaspaymentsolutions.axion.port.VoidPortSettings;
 
-/** Seletor de modelo: lista provedores locais -> modelos do provedor. */
+/** Seletor simplificado de modelos Gemini. */
 public final class KelivoModelBottomSheet {
 
     public interface Callback {
@@ -59,86 +61,55 @@ public final class KelivoModelBottomSheet {
         list.setLayoutManager(new LinearLayoutManager(activity));
         list.setAdapter(adapter);
 
-        java.util.concurrent.atomic.AtomicReference<String> openProviderId =
-                new java.util.concurrent.atomic.AtomicReference<>(null);
-
-        // Build local provider list from VoidPortSettings
-        List<VoidPortSettings.ProviderCardSpec> allProviders = VoidPortSettings.getProviderCards(prefs);
+        final VoidPortSettings.ProviderCardSpec geminiSpec = new VoidPortSettings.ProviderCardSpec(
+                BuiltInGeminiConfig.PROVIDER_ID,
+                BuiltInGeminiConfig.PROVIDER_LABEL,
+                "",
+                null,
+                false);
+        final java.util.concurrent.atomic.AtomicBoolean favoritesOnly =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
 
         Runnable render = () -> {
             String query = search.getText() == null
                     ? ""
                     : search.getText().toString().trim().toLowerCase(Locale.getDefault());
-            String providerId = openProviderId.get();
-            if (providerId == null) {
-                back.setVisibility(View.GONE);
-                title.setText(R.string.axion_choose_provider);
-                search.setHint(R.string.axion_search_providers);
-                favoritesJump.setVisibility(View.GONE);
-                adapter.submit(buildProviderRows(activity, allProviders, query, prefs));
-                return;
-            }
-
-            VoidPortSettings.ProviderCardSpec provider = findSpec(allProviders, providerId);
-            if (provider == null) {
-                openProviderId.set(null);
-                back.setVisibility(View.GONE);
-                title.setText(R.string.axion_choose_provider);
-                search.setHint(R.string.axion_search_providers);
-                favoritesJump.setVisibility(View.GONE);
-                adapter.submit(buildProviderRows(activity, allProviders, query, prefs));
-                return;
-            }
-            back.setVisibility(View.VISIBLE);
-            title.setText(provider.title);
+            back.setVisibility(View.GONE);
+            title.setText(R.string.axion_choose_model);
             search.setHint(R.string.axion_search_models);
-            favoritesJump.setVisibility(hasPinnedForProvider(activity, provider.providerId)
+            favoritesJump.setVisibility(hasPinnedForProvider(activity, BuiltInGeminiConfig.PROVIDER_ID)
                     ? View.VISIBLE : View.GONE);
-            adapter.submit(buildModelRows(activity, provider, query, prefs));
+            adapter.submit(buildModelRows(activity, geminiSpec, query, prefs, favoritesOnly.get()));
         };
 
         adapter.setListener(new KelivoModelSheetAdapter.Listener() {
             @Override
             public void onProviderSelected(String pid) {
-                openProviderId.set(pid);
-                search.setText("");
-                list.scrollToPosition(0);
                 render.run();
             }
 
             @Override
             public void onModelSelected(String pid, String modelId) {
                 prefs.edit()
-                        .putString(AiChatSettingsHelper.PREF_CURRENT_PROVIDER, pid)
+                        .putString(AiChatSettingsHelper.PREF_CURRENT_PROVIDER, BuiltInGeminiConfig.PROVIDER_ID)
                         .putString(AiChatSettingsHelper.PREF_CURRENT_MODEL, modelId)
                         .apply();
-                callback.onModelSelected(pid, modelId);
+                callback.onModelSelected(BuiltInGeminiConfig.PROVIDER_ID, modelId);
                 dialog.dismiss();
             }
 
             @Override
             public void onFavoriteToggle(String pid, String modelId) {
-                togglePinned(activity, pid, modelId);
+                togglePinned(activity, BuiltInGeminiConfig.PROVIDER_ID, modelId);
                 render.run();
             }
         });
 
-        back.setOnClickListener(v -> {
-            openProviderId.set(null);
-            search.setText("");
-            list.scrollToPosition(0);
-            render.run();
-        });
-
         favoritesJump.setOnClickListener(v -> {
-            String pid = openProviderId.get();
-            if (pid == null) return;
-            if (search.getText() != null && search.getText().length() > 0) search.setText("");
-            VoidPortSettings.ProviderCardSpec provider = findSpec(allProviders, pid);
-            if (provider != null) {
-                adapter.submit(buildModelRows(activity, provider, "", prefs, true));
-                list.scrollToPosition(0);
-            }
+            favoritesOnly.set(!favoritesOnly.get());
+            favoritesJump.setAlpha(favoritesOnly.get() ? 1.0f : 0.65f);
+            render.run();
+            list.scrollToPosition(0);
         });
 
         search.addTextChangedListener(new TextWatcher() {
@@ -161,49 +132,13 @@ public final class KelivoModelBottomSheet {
 
         render.run();
         dialog.show();
-    }
-
-    private static VoidPortSettings.ProviderCardSpec findSpec(
-            List<VoidPortSettings.ProviderCardSpec> specs, String providerId) {
-        if (specs == null || providerId == null) return null;
-        for (VoidPortSettings.ProviderCardSpec spec : specs) {
-            if (spec.providerId.equals(providerId)) return spec;
-        }
-        return null;
-    }
-
-    private static List<KelivoModelSheetAdapter.Row> buildProviderRows(
-            Context context,
-            List<VoidPortSettings.ProviderCardSpec> providers,
-            String query,
-            SharedPreferences prefs) {
-        List<KelivoModelSheetAdapter.Row> rows = new ArrayList<>();
-        String selected = prefs.getString(AiChatSettingsHelper.PREF_CURRENT_PROVIDER, "");
-        for (VoidPortSettings.ProviderCardSpec spec : providers) {
-            // Mostrar apenas provedores ativos/configurados
-            boolean enabled = VoidPortSettings.isProviderConfigured(prefs, spec.providerId);
-            if (!enabled) continue;
-            if (!matches(spec.title, spec.providerId, query)) continue;
-            rows.add(KelivoModelSheetAdapter.Row.provider(
-                    spec.providerId,
-                    spec.title,
-                    "Ativo",
-                    spec.providerId.equals(selected)));
-        }
-        if (rows.isEmpty()) {
-            rows.add(KelivoModelSheetAdapter.Row.empty(
-                    context.getString(R.string.axion_no_providers_available)));
-        }
-        return rows;
-    }
-
-
-    private static List<KelivoModelSheetAdapter.Row> buildModelRows(
-            Context context,
-            VoidPortSettings.ProviderCardSpec provider,
-            String query,
-            SharedPreferences prefs) {
-        return buildModelRows(context, provider, query, prefs, false);
+        VoidPortRefreshModelService.refreshProviderAsync(activity, BuiltInGeminiConfig.PROVIDER_ID, true, result -> {
+            if (!activity.isFinishing() && !activity.isDestroyed() && dialog.isShowing()
+                    && result != null
+                    && result.state == VoidPortRefreshModelService.RefreshState.FINISHED) {
+                render.run();
+            }
+        });
     }
 
     private static List<KelivoModelSheetAdapter.Row> buildModelRows(

@@ -10,8 +10,6 @@ public final class AiProviderAdapterRegistry {
     private final Map<ProviderFamily, AiProviderAdapter> adapters = new EnumMap<>(ProviderFamily.class);
 
     public AiProviderAdapterRegistry() {
-        register(new OpenAiCompatibleAdapter());
-        register(new AnthropicProviderAdapter());
         register(new GeminiProviderAdapter());
     }
 

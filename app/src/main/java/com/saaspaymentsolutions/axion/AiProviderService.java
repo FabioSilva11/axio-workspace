@@ -45,6 +45,7 @@ import com.saaspaymentsolutions.axion.AiChatSettingsHelper;
 import com.saaspaymentsolutions.axion.SecurePrefs;
 import com.saaspaymentsolutions.axion.ContextBuilder;
 import com.saaspaymentsolutions.axion.port.VoidPortExtractGrammar;
+import com.saaspaymentsolutions.axion.port.BuiltInGeminiConfig;
 import com.saaspaymentsolutions.axion.port.VoidPortLlmMessage;
 import com.saaspaymentsolutions.axion.port.VoidPortSettings;
 import com.saaspaymentsolutions.axion.port.VoidPortLlmMessage.ProviderConfig;
@@ -112,6 +113,11 @@ public class AiProviderService {
         void onContent(String delta);
         void onReasoning(String delta);
         void onToolCall(String name, String arguments, String id);
+
+        default void onToolCall(String name, String arguments, String id, String thoughtSignature) {
+            onToolCall(name, arguments, id);
+        }
+
         void onFinalMessage(String fullContent, String fullReasoning, String finishReason);
         void onDebug(String message);
         void onError(String message, Throwable t);
@@ -189,12 +195,13 @@ public class AiProviderService {
         }
     }
 
-    private static final class ToolCallAccumulator {
+    static final class ToolCallAccumulator {
         private final int index;
         private final String fallbackId;
         private final StringBuilder name = new StringBuilder();
         private final StringBuilder arguments = new StringBuilder();
         private final StringBuilder id = new StringBuilder();
+        private final StringBuilder thoughtSignature = new StringBuilder();
 
         ToolCallAccumulator(int index) {
             this.index = index;
@@ -203,6 +210,10 @@ public class AiProviderService {
 
         void appendId(String value) {
             StreamingValueMerger.merge(id, value);
+        }
+
+        void appendThoughtSignature(String value) {
+            StreamingValueMerger.merge(thoughtSignature, value);
         }
 
         void appendName(String value) {
@@ -227,6 +238,10 @@ public class AiProviderService {
         String getId() {
             String current = id.toString().trim();
             return current.isEmpty() ? fallbackId : current;
+        }
+
+        String getThoughtSignature() {
+            return thoughtSignature.toString().trim();
         }
 
         String getName() {
@@ -293,6 +308,12 @@ public class AiProviderService {
         }
 
         @Override
+        public void onToolCall(String name, String arguments, String id, String thoughtSignature) {
+            emitted.set(true);
+            delegate.onToolCall(name, arguments, id, thoughtSignature);
+        }
+
+        @Override
         public void onFinalMessage(String fullContent, String fullReasoning, String finishReason) {
             emitted.set(true);
             delegate.onFinalMessage(fullContent, fullReasoning, finishReason);
@@ -332,15 +353,50 @@ public class AiProviderService {
         String stopReason = "";
     }
 
-    private static final class OpenAiStreamState {
+    static final class MalformedFunctionCallException extends IOException {
+        MalformedFunctionCallException(String message) {
+            super(message);
+        }
+    }
+
+    static final class OpenAiStreamState {
         final StringBuilder fullContent = new StringBuilder();
         final StringBuilder fullReasoning = new StringBuilder();
         final Map<Integer, ToolCallAccumulator> toolCalls = new LinkedHashMap<>();
         String finishReason = "";
+        String finishMessage = "";
         String blockReason = "";
         String protocolError = "";
         String envelope = "";
         boolean recognizedPayload;
+    }
+
+    static void applyGeminiFinishMetadata(
+            OpenAiStreamState state,
+            String finishReason,
+            String finishMessage) {
+        if (state == null) {
+            return;
+        }
+        if (finishMessage != null && !finishMessage.isEmpty()) {
+            state.finishMessage = finishMessage;
+        }
+        if (finishReason != null && !finishReason.isEmpty() && !"STOP".equalsIgnoreCase(finishReason)) {
+            state.finishReason = finishReason;
+            if ("SAFETY".equalsIgnoreCase(finishReason)
+                    || "PROHIBITED_CONTENT".equalsIgnoreCase(finishReason)) {
+                state.blockReason = finishReason;
+            }
+        }
+    }
+
+    static void throwIfMalformedFunctionCall(OpenAiStreamState state)
+            throws MalformedFunctionCallException {
+        if (state != null && "MALFORMED_FUNCTION_CALL".equalsIgnoreCase(state.finishReason)) {
+            throw new MalformedFunctionCallException(
+                    "O modelo Gemini retornou MALFORMED_FUNCTION_CALL"
+                            + (state.finishMessage.isEmpty() ? "" : ": " + state.finishMessage));
+        }
     }
 
     /** Keeps the complete raw stream visible in chat and every line in the private TXT trace. */
@@ -611,7 +667,8 @@ public class AiProviderService {
                             continue;
                         }
                     }
-                    long retryAfterSeconds = AiRetryController.parseRetryAfter(response.header("Retry-After"));
+                    long retryAfterSeconds = AiRetryController.resolveRetryAfterSeconds(
+                            response.header("Retry-After"), responseBody);
                     AiRetryController.RetryDecision decision = retryController.shouldRetry(
                             attemptNumber, response.code(), responseBody,
                             retryAfterSeconds, false);
@@ -720,7 +777,7 @@ public class AiProviderService {
                                             boolean useStreaming) {
         sendGeminiStreamingRequest(providerConfig, modelName, requestContext, tools, chatMode,
                 listener, providerId, operationContext, retryCount, requestHandle,
-                useStreaming, true);
+                useStreaming, true, true, new java.util.HashSet<String>());
     }
 
     private void sendGeminiStreamingRequest(ProviderConfig providerConfig, String modelName,
@@ -728,40 +785,85 @@ public class AiProviderService {
                                             StreamListener listener, String providerId,
                                             AiOperationContext operationContext,
                                             int retryCount, AiRequestHandle requestHandle,
-                                            boolean useStreaming, boolean allowModelFallback) {
+                                            boolean useStreaming, boolean allowModelFallback,
+                                            boolean allowMalformedRetry) {
+        sendGeminiStreamingRequest(providerConfig, modelName, requestContext, tools, chatMode,
+                listener, providerId, operationContext, retryCount, requestHandle,
+                useStreaming, allowModelFallback, allowMalformedRetry,
+                new java.util.HashSet<String>());
+    }
+
+    private void sendGeminiStreamingRequest(ProviderConfig providerConfig, String modelName,
+                                            ContextBuilder.Result requestContext, JSONArray tools, String chatMode,
+                                            StreamListener listener, String providerId,
+                                            AiOperationContext operationContext,
+                                            int retryCount, AiRequestHandle requestHandle,
+                                            boolean useStreaming, boolean allowModelFallback,
+                                            boolean allowMalformedRetry, java.util.Set<String> attemptedKeys) {
         try {
+            attemptedKeys.add(providerConfig.apiKey);
             JSONObject jsonBody = new JSONObject();
             jsonBody.put("contents", requestContext.getMessages());
-            if (!TextUtils.isEmpty(requestContext.getSystemContext())) {
-                jsonBody.put("systemInstruction", new JSONObject()
-                        .put("parts", new JSONArray().put(new JSONObject()
-                                .put("text", requestContext.getSystemContext()))));
-            }
-            jsonBody.put("generationConfig", new JSONObject()
-                    .put("maxOutputTokens", VoidPortLlmMessage.maxOutputTokens(providerId, modelName)));
-
             boolean useNativeTools = requestContext.getProviderFormat() == ContextBuilder.ProviderFormat.GEMINI
                     && VoidPortLlmMessage.shouldUseNativeTools(providerId, modelName, providerConfig)
                     && tools != null
                     && tools.length() > 0
                     && !"normal".equals(chatMode);
+            String systemText = requestContext.getSystemContext() == null
+                    ? "" : requestContext.getSystemContext();
+            if (useNativeTools) {
+                StringBuilder directive = new StringBuilder(systemText);
+                if (directive.length() > 0) {
+                    directive.append("\n\n");
+                }
+                directive.append("Tool calling protocol: invoke declared tools directly via native JSON ")
+                        .append("function calls. Never write Python code, print(...), or default_api.<tool>(...) ")
+                        .append("wrappers, and ensure all string arguments are strictly JSON-escaped.");
+                if (!allowMalformedRetry) {
+                    directive.append(" Previous attempt returned MALFORMED_FUNCTION_CALL; ")
+                            .append("emit clean JSON arguments only for one declared function or answer in plain text.");
+                }
+                systemText = directive.toString();
+            }
+            if (!TextUtils.isEmpty(systemText)) {
+                jsonBody.put("systemInstruction", new JSONObject()
+                        .put("parts", new JSONArray().put(new JSONObject()
+                                .put("text", systemText))));
+            }
+            JSONObject generationConfig = new JSONObject()
+                    .put("maxOutputTokens", VoidPortLlmMessage.maxOutputTokens(providerId, modelName));
+            if (!allowMalformedRetry && useNativeTools) {
+                generationConfig.put("temperature", 0.2d);
+            }
+            jsonBody.put("generationConfig", generationConfig);
+
             JSONArray geminiTools = new JSONArray();
+            boolean hasFunctionDeclarations = false;
             if (useNativeTools) {
                 JSONArray convertedTools = convertToolsToGemini(tools);
                 for (int i = 0; i < convertedTools.length(); i++) {
                     JSONObject converted = convertedTools.optJSONObject(i);
                     if (converted != null) {
                         geminiTools.put(converted);
+                        JSONArray decls = converted.optJSONArray("functionDeclarations");
+                        if (decls != null && decls.length() > 0) {
+                            hasFunctionDeclarations = true;
+                        }
                     }
                 }
             }
-            if (operationContext != null && operationContext.isWebSearchEnabled()) {
+            boolean webSearchEnabled = operationContext != null && operationContext.isWebSearchEnabled();
+            if (webSearchEnabled) {
                 // GenerateContent built-in Google Search grounding. Gemini 3 models
                 // can combine it with the custom function declarations above.
                 geminiTools.put(new JSONObject().put("google_search", new JSONObject()));
             }
             if (geminiTools.length() > 0) {
                 jsonBody.put("tools", geminiTools);
+                if (hasFunctionDeclarations && !webSearchEnabled) {
+                    jsonBody.put("toolConfig", new JSONObject().put(
+                            "functionCallingConfig", new JSONObject().put("mode", "AUTO")));
+                }
                 logProviderTools(listener, geminiTools);
             }
 
@@ -788,7 +890,45 @@ public class AiProviderService {
             final String streamingKey = StreamingCapabilityRegistry.key(
                     providerId, providerConfig.baseUrl, modelName);
             StreamingFallbackHandler fallbackHandler = (statusCode, errorBody) -> {
+                        if (BuiltInGeminiConfig.isKeyFailure(statusCode, errorBody)) {
+                            BuiltInGeminiConfig.reportKeyFailure(providerConfig.apiKey, statusCode,
+                                    errorBody, 0L);
+                            String nextKey = BuiltInGeminiConfig.getNextAlternativeKey(
+                                    providerConfig.apiKey, attemptedKeys);
+                            if (nextKey != null && !nextKey.isEmpty()) {
+                                attemptedKeys.add(nextKey);
+                                android.util.Log.i(TAG, "Gemini key failed; retrying with another configured key.");
+                                ProviderConfig nextConfig = new ProviderConfig(
+                                        providerConfig.providerId, providerConfig.family,
+                                        providerConfig.baseUrl, nextKey, providerConfig.extraHeaders,
+                                        providerConfig.supportsNativeTools, providerConfig.includeModelInBody);
+                                sendGeminiStreamingRequest(nextConfig, modelName, requestContext, tools, chatMode,
+                                        listener, providerId, operationContext, retryCount, requestHandle,
+                                        useStreaming, allowModelFallback, allowMalformedRetry, attemptedKeys);
+                                return true;
+                            }
+                        }
+                        if (allowMalformedRetry && statusCode == 422
+                                && errorBody != null && errorBody.contains("MALFORMED_FUNCTION_CALL")) {
+                            android.util.Log.w(TAG,
+                                    "Gemini returned MALFORMED_FUNCTION_CALL; retrying once with reinforced JSON tool instructions.");
+                            sendGeminiStreamingRequest(providerConfig, modelName, requestContext, tools, chatMode,
+                                    listener, providerId, operationContext, retryCount, requestHandle,
+                                    useStreaming, allowModelFallback, false, attemptedKeys);
+                            return true;
+                        }
                         if (allowModelFallback) {
+                            String overloadReplacement = suggestedGeminiOverloadReplacement(
+                                    statusCode, errorBody, modelName);
+                            if (!overloadReplacement.isEmpty()) {
+                                android.util.Log.i(TAG, "Gemini model is under high demand; retrying with "
+                                        + overloadReplacement);
+                                sendGeminiStreamingRequest(providerConfig, overloadReplacement,
+                                        requestContext, tools, chatMode, listener, providerId,
+                                        operationContext, retryCount, requestHandle,
+                                        useStreaming, false, allowMalformedRetry, attemptedKeys);
+                                return true;
+                            }
                             String replacement = suggestedGeminiReplacement(
                                     statusCode, errorBody, modelName);
                             if (!replacement.isEmpty()) {
@@ -797,7 +937,7 @@ public class AiProviderService {
                                 sendGeminiStreamingRequest(providerConfig, replacement,
                                         requestContext, tools, chatMode, listener, providerId,
                                         operationContext, retryCount, requestHandle,
-                                        useStreaming, false);
+                                        useStreaming, false, allowMalformedRetry, attemptedKeys);
                                 return true;
                             }
                         }
@@ -814,11 +954,12 @@ public class AiProviderService {
                                 "Streaming unsupported for current model; retrying Gemini silently without stream.");
                         sendGeminiStreamingRequest(providerConfig, modelName, requestContext, tools, chatMode,
                                 listener, providerId, operationContext, retryCount, requestHandle,
-                                false, allowModelFallback);
+                                false, allowModelFallback, allowMalformedRetry, attemptedKeys);
                         return true;
                     };
 
             executeStreaming(request, retryCount, providerId, operationContext, listener, (call, response) -> {
+                BuiltInGeminiConfig.markKeySuccess(providerConfig.apiKey);
                 if (shouldParseAsJson(response, useStreaming)) {
                     String body = response.body() != null ? response.body().string() : "";
                     emitDebug(listener, "Gemini response mode: JSON fallback");
@@ -859,7 +1000,8 @@ public class AiProviderService {
             VoidPortLlmMessage.putModelIfNeeded(jsonBody, providerConfig, modelName);
             jsonBody.put("messages", messages);
             jsonBody.put("stream", useStreaming);
-            if ("ollama".equals(providerId)) {
+            boolean ollamaNative = VoidPortLlmMessage.isOllamaNativeConfig(providerConfig);
+            if (ollamaNative) {
                 // Ollama enables thinking by default for supported models. Off by
                 // default here so the UI gets only the final answer; the user can
                 // opt in via the "ollama_think_enabled" preference.
@@ -876,7 +1018,7 @@ public class AiProviderService {
                         tools, "openai".equalsIgnoreCase(providerId));
                 jsonBody.put("tools", requestTools);
                 logProviderTools(listener, requestTools);
-                if (!"ollama".equals(providerId)) {
+                if (!ollamaNative) {
                     jsonBody.put("tool_choice", "auto");
                 }
             }
@@ -1191,8 +1333,9 @@ public class AiProviderService {
                     mainHandler.removeCallbacks(waitingHeartbeat);
                     int statusCode = response.code();
                     String retryAfterHeader = response.header("Retry-After");
-                    long retryAfterSeconds = AiRetryController.parseRetryAfter(retryAfterHeader);
                     String errorBody = response.body() != null ? response.body().string() : "";
+                    long retryAfterSeconds = AiRetryController.resolveRetryAfterSeconds(
+                            retryAfterHeader, errorBody);
                     response.close();
                     requestHandle.clear(respondedCall);
 
@@ -1246,14 +1389,26 @@ public class AiProviderService {
                 } catch (Exception error) {
                     boolean anythingEmitted = listener instanceof EmissionTracker
                             && ((EmissionTracker) listener).emitted.get();
+                    if (!anythingEmitted
+                            && error instanceof MalformedFunctionCallException
+                            && !requestHandle.isCancelled()
+                            && streamingFallbackHandler != null
+                            && streamingFallbackHandler.handle(422, error.getMessage())) {
+                        ChatFlowLogger.event("http", "gemini_malformed_function_call_retry",
+                                "requestId=" + operationContext.getRequestId()
+                                        + ", attempt=" + attemptNumber);
+                        return;
+                    }
                     // An empty, successfully completed provider payload is a
                     // semantic failure, not a failed HTTP attempt. Retrying the
                     // same Request here reuses X-Axion-Operation-Id and the
                     // exactly-once gateway correctly rejects it as duplicate.
                     // AgentManager may perform one new logical call instead.
                     boolean emptyProviderResponse = error instanceof EmptyProviderResponseException;
+                    boolean malformedFunctionCall = error instanceof MalformedFunctionCallException;
                     boolean retryableFailure = error instanceof IOException
                             && !emptyProviderResponse
+                            && !malformedFunctionCall
                             && !(error instanceof UnsupportedProviderEnvelopeException);
                     AiRetryController.RetryDecision decision = retryController.shouldRetry(
                             attemptNumber, -1, null, -1L, retryableFailure);
@@ -1280,6 +1435,16 @@ public class AiProviderService {
     }
 
     private UserFacingError classifyProviderPayloadError(Exception error) {
+        if (error instanceof MalformedFunctionCallException) {
+            return UserFacingError.builder()
+                    .title("Falha ao formatar chamada de ferramenta")
+                    .message("O modelo Gemini retornou MALFORMED_FUNCTION_CALL ao invocar ferramentas.")
+                    .actionLabel(context.getString(R.string.common_retry))
+                    .canRetry(true)
+                    .technicalCode("MALFORMED_FUNCTION_CALL")
+                    .technicalDetails(error.getMessage())
+                    .build();
+        }
         if (error instanceof EmptyProviderResponseException) {
             return UserFacingError.builder()
                     .title(context.getString(R.string.ai_error_empty_provider_title))
@@ -1313,9 +1478,10 @@ public class AiProviderService {
             return;
         }
         final int nextAttempt = retryCount + 2;
+        final int maxAttempts = decision.getMaxAttempts();
         final long delayMs = decision.getDelayMillis();
         SecureLogger.logRetry(operationContext.getRequestId(), nextAttempt,
-                AiRetryController.MAX_ATTEMPTS, delayMs, decision.getReason());
+                maxAttempts, delayMs, decision.getReason());
         final long deadline = SystemClock.elapsedRealtime() + delayMs;
 
         Runnable countdown = new Runnable() {
@@ -1328,7 +1494,7 @@ public class AiProviderService {
                 if (remainingMs <= 0L) {
                     emitOperationStatus(listener, operationContext, AiOperationState.SENDING_REQUEST,
                             context.getString(R.string.ai_status_retry_sending,
-                                    nextAttempt, AiRetryController.MAX_ATTEMPTS),
+                                    nextAttempt, maxAttempts),
                             nextAttempt, 0L, true, true,
                             friendlyError == null ? null : friendlyError.getTechnicalCode());
                     executeStreaming(request, retryCount + 1, providerId, operationContext,
@@ -1342,7 +1508,7 @@ public class AiProviderService {
                         : friendlyError.getMessage();
                 emitOperationStatus(listener, operationContext, AiOperationState.WAITING_RETRY,
                         context.getString(R.string.ai_status_retry_countdown,
-                                prefix, seconds, nextAttempt, AiRetryController.MAX_ATTEMPTS),
+                                prefix, seconds, nextAttempt, maxAttempts),
                         retryCount + 1, remainingMs, true, true,
                         friendlyError == null ? null : friendlyError.getTechnicalCode());
                 mainHandler.postDelayed(this, Math.min(1000L, remainingMs));
@@ -1850,7 +2016,9 @@ public class AiProviderService {
             nativeCalls.add(new ToolCall(
                     accumulator.getName(),
                     accumulator.getArguments(),
-                    accumulator.getId()));
+                    accumulator.getId(),
+                    accumulator.getThoughtSignature(),
+                    ""));
         }
         if (droppedTruncatedTool && nativeCalls.isEmpty()) {
             String warning = "\n\n[Aviso: a resposta foi truncada pelo limite de tokens e a chamada de ferramenta foi descartada. Tente novamente ou aumente o limite de saída.]";
@@ -1879,6 +2047,7 @@ public class AiProviderService {
                         "O provedor retornou um erro dentro de uma resposta HTTP válida: "
                                 + state.protocolError);
             }
+            throwIfMalformedFunctionCall(state);
             String details = "envelope=" + (state.envelope.isEmpty() ? "desconhecido" : state.envelope)
                     + (state.finishReason.isEmpty() ? "" : ", finishReason=" + state.finishReason);
             emitDebug(listener, "Final assistant payload was empty, " + details);
@@ -1988,12 +2157,8 @@ public class AiProviderService {
         for (int i = 0; candidates != null && i < candidates.length(); i++) {
             JSONObject candidate = candidates.optJSONObject(i);
             String finishReason = candidate == null ? "" : sanitizeStreamValue(candidate.opt("finishReason"));
-            if (!finishReason.isEmpty() && !"STOP".equalsIgnoreCase(finishReason)) {
-                state.finishReason = finishReason;
-                if ("SAFETY".equalsIgnoreCase(finishReason) || "PROHIBITED_CONTENT".equalsIgnoreCase(finishReason)) {
-                    state.blockReason = finishReason;
-                }
-            }
+            String finishMessage = candidate == null ? "" : sanitizeStreamValue(candidate.opt("finishMessage"));
+            applyGeminiFinishMetadata(state, finishReason, finishMessage);
             JSONObject content = candidate == null ? null : candidate.optJSONObject("content");
             JSONArray parts = content == null ? null : content.optJSONArray("parts");
             for (int j = 0; parts != null && j < parts.length(); j++) {
@@ -2005,20 +2170,33 @@ public class AiProviderService {
                 if (!text.isEmpty()) {
                     appendOpenAiContentDelta(state, text, listener);
                 }
-                JSONObject functionCall = part.optJSONObject("functionCall");
-                if (functionCall != null) {
-                    // Each functionCall part is a distinct (possibly parallel) tool call.
-                    int index = state.toolCalls.size();
-                    ToolCallAccumulator accumulator = new ToolCallAccumulator(index);
-                    state.toolCalls.put(index, accumulator);
-                    accumulator.appendName(functionCall.optString("name", ""));
-                    accumulator.mergeArgumentsSnapshot(functionCall.optJSONObject("args") == null
-                            ? "{}"
-                            : functionCall.optJSONObject("args").toString());
-                    accumulator.appendId(functionCall.optString("id", ""));
-                }
+                collectGeminiFunctionCall(part, state);
             }
         }
+    }
+
+    static void collectGeminiFunctionCall(JSONObject part, OpenAiStreamState state) {
+        if (part == null || state == null) {
+            return;
+        }
+        JSONObject functionCall = part.optJSONObject("functionCall");
+        if (functionCall == null) {
+            return;
+        }
+        // Each functionCall part is a distinct (possibly parallel) tool call.
+        int index = state.toolCalls.size();
+        ToolCallAccumulator accumulator = new ToolCallAccumulator(index);
+        state.toolCalls.put(index, accumulator);
+        accumulator.appendName(functionCall.optString("name", ""));
+        accumulator.mergeArgumentsSnapshot(functionCall.optJSONObject("args") == null
+                ? "{}"
+                : functionCall.optJSONObject("args").toString());
+        accumulator.appendId(functionCall.optString("id", ""));
+        String thoughtSignature = sanitizeStreamValue(part.opt("thoughtSignature"));
+        if (thoughtSignature.isEmpty()) {
+            thoughtSignature = sanitizeStreamValue(part.opt("thought_signature"));
+        }
+        accumulator.appendThoughtSignature(thoughtSignature);
     }
 
     private Request buildOpenAiCompatibleTextRequest(ProviderConfig providerConfig, String providerId,
@@ -2047,7 +2225,7 @@ public class AiProviderService {
             VoidPortLlmMessage.putModelIfNeeded(jsonBody, providerConfig, modelName);
             jsonBody.put("messages", messages);
             jsonBody.put("stream", false);
-            if ("ollama".equals(providerId)) {
+            if (VoidPortLlmMessage.isOllamaNativeConfig(providerConfig)) {
                 jsonBody.put("think", ollamaThinkEnabled());
             }
 
@@ -2222,6 +2400,23 @@ public class AiProviderService {
         return replacement.equalsIgnoreCase(currentModel) ? "" : replacement;
     }
 
+    private static String suggestedGeminiOverloadReplacement(int statusCode, String errorBody,
+                                                              String currentModel) {
+        if (statusCode != 503 || errorBody == null || errorBody.isEmpty()) return "";
+        String normalized = errorBody.toLowerCase(java.util.Locale.ROOT);
+        if (!normalized.contains("high demand")
+                && !normalized.contains("currently unavailable")) {
+            return "";
+        }
+        for (String candidate : BuiltInGeminiConfig.FALLBACK_MODELS) {
+            if (!candidate.equalsIgnoreCase(currentModel)
+                    && BuiltInGeminiConfig.isSupportedChatModel(candidate)) {
+                return candidate;
+            }
+        }
+        return "";
+    }
+
     private void persistGeminiModelReplacement(String providerId, String oldModel,
                                                String replacement) {
         SharedPreferences prefs = settingsRepository.preferences();
@@ -2387,7 +2582,9 @@ public class AiProviderService {
             nativeCalls.add(new ToolCall(
                     accumulator.getName(),
                     accumulator.getArguments(),
-                    accumulator.getId()));
+                    accumulator.getId(),
+                    accumulator.getThoughtSignature(),
+                    ""));
         }
         if (droppedTruncatedTool && nativeCalls.isEmpty()) {
             String warning = "\n\n[Aviso: a resposta foi truncada pelo limite de tokens e a chamada de ferramenta foi descartada. Tente novamente ou aumente o limite de saída.]";
@@ -2646,22 +2843,36 @@ public class AiProviderService {
                 + " tool(s) registradas");
     }
 
-    private JSONArray convertToolsToGemini(JSONArray openAiTools) {
+    static JSONArray convertToolsToGemini(JSONArray openAiTools) {
         JSONArray functionDeclarations = new JSONArray();
+        if (openAiTools == null) {
+            return functionDeclarations;
+        }
         for (int i = 0; i < openAiTools.length(); i++) {
             JSONObject openAiTool = openAiTools.optJSONObject(i);
             JSONObject function = openAiTool == null ? null : openAiTool.optJSONObject("function");
             if (function == null) {
                 continue;
             }
+            String name = function.optString("name", "").trim();
+            if (name.isEmpty()) {
+                continue;
+            }
             try {
                 JSONObject declaration = new JSONObject();
-                declaration.put("name", function.optString("name", ""));
+                declaration.put("name", name);
                 declaration.put("description", function.optString("description", ""));
-                declaration.put("parameters", convertJsonSchemaToGemini(function.optJSONObject("parameters")));
+                JSONObject convertedParams = convertJsonSchemaToGemini(function.optJSONObject("parameters"));
+                JSONObject convertedProps = convertedParams == null ? null : convertedParams.optJSONObject("properties");
+                if (convertedProps != null && convertedProps.length() > 0) {
+                    declaration.put("parameters", convertedParams);
+                }
                 functionDeclarations.put(declaration);
             } catch (Exception ignored) {
             }
+        }
+        if (functionDeclarations.length() == 0) {
+            return new JSONArray();
         }
         try {
             return new JSONArray().put(new JSONObject().put("functionDeclarations", functionDeclarations));
@@ -2670,7 +2881,7 @@ public class AiProviderService {
         }
     }
 
-    private JSONObject convertJsonSchemaToGemini(JSONObject schema) {
+    static JSONObject convertJsonSchemaToGemini(JSONObject schema) {
         JSONObject converted = new JSONObject();
         try {
             converted.put("type", "OBJECT");
@@ -2679,31 +2890,17 @@ public class AiProviderService {
             JSONArray propertyNames = sourceProperties == null ? null : sourceProperties.names();
             for (int i = 0; propertyNames != null && i < propertyNames.length(); i++) {
                 String name = propertyNames.optString(i, "");
-                JSONObject sourceProperty = sourceProperties.optJSONObject(name);
-                JSONObject property = new JSONObject();
-                property.put("type", geminiTypeName(sourceProperty == null ? "" : sourceProperty.optString("type", "")));
-                property.put("description", sourceProperty == null ? "" : sourceProperty.optString("description", ""));
-                if (sourceProperty != null) {
-                    // Preserve schema details previously dropped in conversion.
-                    JSONArray enumValues = sourceProperty.optJSONArray("enum");
-                    if (enumValues != null) {
-                        property.put("enum", enumValues);
-                    }
-                    JSONObject items = sourceProperty.optJSONObject("items");
-                    if (items != null) {
-                        JSONObject convertedItems = new JSONObject();
-                        convertedItems.put("type", geminiTypeName(items.optString("type", "")));
-                        if (items.optJSONObject("properties") != null) {
-                            convertedItems = convertJsonSchemaToGemini(items);
-                        }
-                        property.put("items", convertedItems);
-                    }
+                if (name.isEmpty()) {
+                    continue;
                 }
-                properties.put(name, property);
+                JSONObject sourceProperty = sourceProperties.optJSONObject(name);
+                properties.put(name, convertJsonSchemaPropertyToGemini(sourceProperty));
             }
-            converted.put("properties", properties);
+            if (properties.length() > 0) {
+                converted.put("properties", properties);
+            }
             JSONArray required = schema == null ? null : schema.optJSONArray("required");
-            if (required != null) {
+            if (required != null && required.length() > 0) {
                 converted.put("required", required);
             }
         } catch (Exception ignored) {
@@ -2711,7 +2908,53 @@ public class AiProviderService {
         return converted;
     }
 
-    private String geminiTypeName(String jsonSchemaType) {
+    private static JSONObject convertJsonSchemaPropertyToGemini(JSONObject sourceProperty) throws org.json.JSONException {
+        if (sourceProperty == null) {
+            return new JSONObject().put("type", "STRING").put("description", "");
+        }
+        String geminiType = geminiTypeName(extractSchemaType(sourceProperty));
+        JSONObject nestedProps = sourceProperty.optJSONObject("properties");
+        if ("OBJECT".equals(geminiType) || nestedProps != null) {
+            JSONObject nested = convertJsonSchemaToGemini(sourceProperty);
+            String desc = sourceProperty.optString("description", "");
+            if (!desc.isEmpty()) {
+                nested.put("description", desc);
+            }
+            return nested;
+        }
+        JSONObject property = new JSONObject();
+        property.put("type", geminiType);
+        property.put("description", sourceProperty.optString("description", ""));
+        JSONArray enumValues = sourceProperty.optJSONArray("enum");
+        if (enumValues != null && enumValues.length() > 0) {
+            property.put("enum", enumValues);
+        }
+        JSONObject items = sourceProperty.optJSONObject("items");
+        if (items != null) {
+            property.put("items", convertJsonSchemaPropertyToGemini(items));
+        }
+        return property;
+    }
+
+    private static String extractSchemaType(JSONObject schema) {
+        if (schema == null) {
+            return "";
+        }
+        Object raw = schema.opt("type");
+        if (raw instanceof JSONArray) {
+            JSONArray arr = (JSONArray) raw;
+            for (int i = 0; i < arr.length(); i++) {
+                String candidate = arr.optString(i, "").trim();
+                if (!candidate.isEmpty() && !"null".equalsIgnoreCase(candidate)) {
+                    return candidate;
+                }
+            }
+            return "";
+        }
+        return schema.optString("type", "");
+    }
+
+    private static String geminiTypeName(String jsonSchemaType) {
         String normalized = jsonSchemaType == null ? "" : jsonSchemaType.trim().toLowerCase();
         if ("number".equals(normalized)) {
             return "NUMBER";
@@ -2738,7 +2981,7 @@ public class AiProviderService {
         return sanitizeStreamValue(jsonObject.opt(key));
     }
 
-    private String sanitizeStreamValue(Object value) {
+    private static String sanitizeStreamValue(Object value) {
         if (value == null || value == JSONObject.NULL) {
             return "";
         }
@@ -2939,7 +3182,8 @@ public class AiProviderService {
                 listener.onToolCall(
                         call.getName(),
                         call.getArguments(),
-                        call.getId());
+                        call.getId(),
+                        call.getThoughtSignature());
             }
         }
     }

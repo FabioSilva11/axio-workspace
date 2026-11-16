@@ -53,7 +53,7 @@ final class ExecCommandExecutor implements ToolExecutor {
                 internal.put("cwd", args.optString("workdir"));
             }
             String output = VoidPortToolsService.executeTool(ctx.scId(), RUN_COMMAND, internal);
-            return AgentToolResult.success(output);
+            return toResult(output);
         } catch (Throwable t) {
             // Fail-closed: a missing/unstarted host channel (or an Android
             // static-init error under tests) must surface as an error result,
@@ -81,11 +81,18 @@ final class ExecCommandExecutor implements ToolExecutor {
             internal.put("poll_only", chars.isEmpty());
             String output = VoidPortToolsService.executeTool(
                     ctx.scId(), RUN_PERSISTENT_COMMAND, internal);
-            return AgentToolResult.success(output);
+            return toResult(output);
         } catch (Throwable t) {
             return AgentToolResult.error(
                     "Error: failed to write stdin to session " + sessionId + ": "
                             + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
         }
     };
+
+    private static AgentToolResult toResult(String output) {
+        if (output != null && (output.startsWith("Blocked:") || output.startsWith("Error"))) {
+            return AgentToolResult.error(output);
+        }
+        return AgentToolResult.success(output);
+    }
 }

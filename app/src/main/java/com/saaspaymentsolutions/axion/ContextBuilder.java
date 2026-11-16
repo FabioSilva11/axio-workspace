@@ -70,10 +70,13 @@ public class ContextBuilder {
         final String toolArgs;
         final String toolResult;
         final String toolId;
+        final String thoughtSignature;
+        final String turnGroupId;
         final List<ChatReference> references;
 
         private SimpleMessage(int role, String content, String reasoning, String toolName, String toolArgs,
-                              String toolResult, String toolId, List<ChatReference> references) {
+                              String toolResult, String toolId, String thoughtSignature, String turnGroupId,
+                              List<ChatReference> references) {
             this.role = role;
             this.content = content == null ? "" : content;
             this.reasoning = reasoning == null ? "" : reasoning;
@@ -81,19 +84,27 @@ public class ContextBuilder {
             this.toolArgs = toolArgs == null ? "" : toolArgs;
             this.toolResult = toolResult == null ? "" : toolResult;
             this.toolId = toolId == null ? "" : toolId;
+            this.thoughtSignature = thoughtSignature == null ? "" : thoughtSignature.trim();
+            this.turnGroupId = turnGroupId == null ? "" : turnGroupId.trim();
             this.references = references == null ? new ArrayList<>() : new ArrayList<>(references);
         }
 
         static SimpleMessage user(String content, List<ChatReference> references) {
-            return new SimpleMessage(ROLE_USER, content, "", "", "", "", "", references);
+            return new SimpleMessage(ROLE_USER, content, "", "", "", "", "", "", "", references);
         }
 
         static SimpleMessage assistant(String content, String reasoning) {
-            return new SimpleMessage(ROLE_ASSISTANT, content, reasoning, "", "", "", "", null);
+            return new SimpleMessage(ROLE_ASSISTANT, content, reasoning, "", "", "", "", "", "", null);
         }
 
         static SimpleMessage tool(String toolName, String toolArgs, String toolResult, String toolId) {
-            return new SimpleMessage(ROLE_TOOL, "", "", toolName, toolArgs, toolResult, toolId, null);
+            return tool(toolName, toolArgs, toolResult, toolId, "", "");
+        }
+
+        static SimpleMessage tool(String toolName, String toolArgs, String toolResult, String toolId,
+                                  String thoughtSignature, String turnGroupId) {
+            return new SimpleMessage(
+                    ROLE_TOOL, "", "", toolName, toolArgs, toolResult, toolId, thoughtSignature, turnGroupId, null);
         }
 
         boolean hasReferences() {
@@ -479,7 +490,9 @@ public class ContextBuilder {
         long now = System.currentTimeMillis();
         String cacheKey = scId == null ? "" : scId;
         DirectoryCacheEntry cached = DIRECTORY_CACHE.get(cacheKey);
-        if (cached != null && now - cached.createdAt <= DIRECTORY_CACHE_TTL_MS) {
+        if (cached != null
+                && !"NO FOLDERS OPEN".equals(cached.value)
+                && now - cached.createdAt <= DIRECTORY_CACHE_TTL_MS) {
             return cached.value;
         }
         String result = "NO FOLDERS OPEN";
@@ -888,7 +901,9 @@ public class ContextBuilder {
                             toolName,
                             toolArgs,
                             toolResult,
-                            message.getToolId() != null ? message.getToolId() : "call_" + message.getTimestamp()
+                            message.getToolId() != null ? message.getToolId() : "call_" + message.getTimestamp(),
+                            message.getGeminiThoughtSignature(),
+                            message.getGeminiTurnGroupId()
                     ));
                 }
             }
@@ -1007,7 +1022,7 @@ public class ContextBuilder {
 
     private JSONArray buildOpenAiMessages(List<SimpleMessage> simpleMessages, String providerId) {
         JSONArray array = new JSONArray();
-        boolean ollamaNative = "ollama".equals(providerId);
+        boolean ollamaNative = isOllamaNativeRequest(providerId);
 
         for (int messageIndex = 0; messageIndex < simpleMessages.size(); messageIndex++) {
             SimpleMessage message = simpleMessages.get(messageIndex);
@@ -1091,7 +1106,8 @@ public class ContextBuilder {
     private JSONArray buildGeminiMessages(List<SimpleMessage> simpleMessages) {
         JSONArray array = new JSONArray();
 
-        for (SimpleMessage message : simpleMessages) {
+        for (int i = 0; i < simpleMessages.size(); i++) {
+            SimpleMessage message = simpleMessages.get(i);
             try {
                 if (message.role == SimpleMessage.ROLE_USER) {
                     JSONArray parts = new JSONArray().put(new JSONObject()
@@ -1117,6 +1133,16 @@ public class ContextBuilder {
                 }
 
                 if (message.role == SimpleMessage.ROLE_TOOL) {
+                    int batchEnd = i;
+                    while (batchEnd + 1 < simpleMessages.size()) {
+                        SimpleMessage next = simpleMessages.get(batchEnd + 1);
+                        if (next.role != SimpleMessage.ROLE_TOOL
+                                || !belongsToSameGeminiToolBatch(message, next)) {
+                            break;
+                        }
+                        batchEnd++;
+                    }
+
                     JSONObject modelMessage = findPreviousGeminiModel(array);
                     if (modelMessage == null) {
                         modelMessage = new JSONObject()
@@ -1129,24 +1155,51 @@ public class ContextBuilder {
                         modelParts = new JSONArray();
                         modelMessage.put("parts", modelParts);
                     }
-                    modelParts.put(new JSONObject()
-                            .put("functionCall", new JSONObject()
-                                    .put("name", message.toolName)
-                                    .put("args", parseJsonObject(message.toolArgs))));
+                    boolean hasFunctionCallInModelTurn = arrayContainsObject(modelParts, "functionCall");
+                    JSONArray responseParts = new JSONArray();
+
+                    for (int j = i; j <= batchEnd; j++) {
+                        SimpleMessage toolMessage = simpleMessages.get(j);
+                        JSONObject functionCallPart = new JSONObject()
+                                .put("functionCall", new JSONObject()
+                                        .put("name", toolMessage.toolName)
+                                        .put("args", parseJsonObject(toolMessage.toolArgs)));
+                        if (!toolMessage.thoughtSignature.isEmpty()) {
+                            functionCallPart.put("thoughtSignature", toolMessage.thoughtSignature);
+                        } else if (!hasFunctionCallInModelTurn) {
+                            // Gemini 3+ requires a thoughtSignature on the first functionCall
+                            // of a model turn; use the documented sentinel for unsigned history.
+                            functionCallPart.put("thoughtSignature", "skip_thought_signature_validator");
+                        }
+                        hasFunctionCallInModelTurn = true;
+                        modelParts.put(functionCallPart);
+
+                        responseParts.put(new JSONObject()
+                                .put("functionResponse", new JSONObject()
+                                        .put("name", toolMessage.toolName)
+                                        .put("response", new JSONObject()
+                                                .put("result", nonEmptyToolResult(toolMessage.toolResult)))));
+                    }
 
                     array.put(new JSONObject()
                             .put("role", "user")
-                            .put("parts", new JSONArray().put(new JSONObject()
-                                    .put("functionResponse", new JSONObject()
-                                             .put("name", message.toolName)
-                                             .put("response", new JSONObject()
-                                                     .put("result", nonEmptyToolResult(message.toolResult)))))));
+                            .put("parts", responseParts));
+                    i = batchEnd;
                 }
             } catch (Exception ignored) {
             }
         }
 
         return array;
+    }
+
+    private static boolean belongsToSameGeminiToolBatch(SimpleMessage first, SimpleMessage next) {
+        if (!first.turnGroupId.isEmpty() || !next.turnGroupId.isEmpty()) {
+            return first.turnGroupId.equals(next.turnGroupId);
+        }
+        // Legacy fallback when turnGroupId is absent: only subsequent unsigned calls
+        // immediately following a signed call belong to the same parallel model turn.
+        return !first.thoughtSignature.isEmpty() && next.thoughtSignature.isEmpty();
     }
 
     private JSONArray buildAnthropicMessages(List<SimpleMessage> simpleMessages) {
@@ -1723,6 +1776,24 @@ public class ContextBuilder {
         return "agent";
     }
 
+    private static boolean isOllamaNativeRequest(String providerId) {
+        if (providerId == null || !providerId.toLowerCase(Locale.US).contains("ollama")) {
+            return false;
+        }
+        try {
+            android.content.Context ctx = SketchApplication.getContext();
+            if (ctx != null) {
+                android.content.SharedPreferences prefs = ctx.getSharedPreferences(
+                        com.saaspaymentsolutions.axion.port.VoidPortSettings.PREFS_NAME,
+                        android.content.Context.MODE_PRIVATE);
+                return com.saaspaymentsolutions.axion.port.VoidPortLlmMessage
+                        .isOllamaNativeProvider(prefs, providerId);
+            }
+        } catch (Throwable ignored) {
+        }
+        return "ollama".equals(providerId);
+    }
+
     public static ProviderFormat resolveProviderFormat(String providerId) {
         return resolveProviderFormat(providerId, null);
     }
@@ -1731,8 +1802,37 @@ public class ContextBuilder {
         if (providerId == null) {
             return ProviderFormat.OPENAI;
         }
+        com.saaspaymentsolutions.axion.port.VoidPortLlmMessage.ProviderConfig resolvedConfig = null;
+        try {
+            android.content.Context ctx = SketchApplication.getContext();
+            if (ctx != null) {
+                android.content.SharedPreferences prefs = ctx.getSharedPreferences(
+                        com.saaspaymentsolutions.axion.port.VoidPortSettings.PREFS_NAME,
+                        android.content.Context.MODE_PRIVATE);
+                resolvedConfig = com.saaspaymentsolutions.axion.port.VoidPortLlmMessage
+                        .resolveProviderConfig(prefs, providerId);
+            }
+        } catch (Throwable ignored) {
+        }
         VoidPortModelCapabilities.ToolFormat toolFormat =
                 VoidPortModelCapabilities.expectedToolFormat(providerId, modelName == null ? "" : modelName);
+        if (resolvedConfig != null) {
+            if (resolvedConfig.family == com.saaspaymentsolutions.axion.port.VoidPortLlmMessage.ProviderFamily.GEMINI) {
+                return ProviderFormat.GEMINI;
+            }
+            if (resolvedConfig.family == com.saaspaymentsolutions.axion.port.VoidPortLlmMessage.ProviderFamily.ANTHROPIC) {
+                return ProviderFormat.ANTHROPIC;
+            }
+            if (toolFormat == VoidPortModelCapabilities.ToolFormat.XML_FALLBACK
+                    && !com.saaspaymentsolutions.axion.port.VoidPortLlmMessage.isOllamaNativeConfig(resolvedConfig)
+                    && !"ollama".equals(providerId)) {
+                return ProviderFormat.OPENAI;
+            }
+            if (toolFormat == VoidPortModelCapabilities.ToolFormat.XML_FALLBACK) {
+                return ProviderFormat.XML_FALLBACK;
+            }
+            return ProviderFormat.OPENAI;
+        }
         if (toolFormat == VoidPortModelCapabilities.ToolFormat.OPENAI_STYLE) {
             return ProviderFormat.OPENAI;
         }
@@ -1740,8 +1840,12 @@ public class ContextBuilder {
             return ProviderFormat.ANTHROPIC;
         }
         if (toolFormat == VoidPortModelCapabilities.ToolFormat.GEMINI_STYLE) {
-            return "gemini".equals(providerId) ? ProviderFormat.GEMINI : ProviderFormat.OPENAI;
+            String type = com.saaspaymentsolutions.axion.port.VoidPortSettings.providerTypeForId(providerId);
+            return "gemini".equals(type) ? ProviderFormat.GEMINI : ProviderFormat.OPENAI;
         }
+        String type = com.saaspaymentsolutions.axion.port.VoidPortSettings.providerTypeForId(providerId);
+        if ("gemini".equals(type)) return ProviderFormat.GEMINI;
+        if ("anthropic".equals(type)) return ProviderFormat.ANTHROPIC;
         return ProviderFormat.XML_FALLBACK;
     }
 
