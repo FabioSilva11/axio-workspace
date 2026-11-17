@@ -1,13 +1,13 @@
 package com.saaspaymentsolutions.axion;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -19,12 +19,19 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.core.content.ContextCompat;
+import androidx.core.widget.NestedScrollView;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -36,7 +43,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /** In-app WebView preview with a copyable JavaScript and resource error log. */
-public final class WebPreviewActivity extends Activity {
+public final class WebPreviewActivity extends BaseAppCompatActivity {
 
     public static final String EXTRA_ROOT_PATH = "axion.web_preview.root";
     public static final String EXTRA_ENTRY_PATH = "axion.web_preview.entry";
@@ -53,14 +60,14 @@ public final class WebPreviewActivity extends Activity {
     private String sourcePath;
     private WebView webView;
     private TextView logView;
-    private ScrollView logScroll;
+    private NestedScrollView logScroll;
     private ProgressBar progressBar;
+    private TextView logStatus;
+    private BottomSheetBehavior<MaterialCardView> logSheetBehavior;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.rgb(28, 30, 38));
-        getWindow().setNavigationBarColor(Color.rgb(28, 30, 38));
 
         String rootExtra = getIntent().getStringExtra(EXTRA_ROOT_PATH);
         entryPath = normalizePath(getIntent().getStringExtra(EXTRA_ENTRY_PATH));
@@ -96,96 +103,162 @@ public final class WebPreviewActivity extends Activity {
     }
 
     private void buildScreen() {
-        LinearLayout screen = new LinearLayout(this);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(Color.rgb(248, 248, 250));
+        int surface = color(R.color.chat_surface);
+        int background = color(R.color.chat_background);
+        int secondary = color(R.color.chat_text_secondary);
+        int primaryText = color(R.color.chat_text_primary);
+        int accent = color(R.color.chat_accent);
 
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(10), dp(4), dp(10), dp(4));
-        toolbar.setBackgroundColor(Color.rgb(28, 30, 38));
+        CoordinatorLayout screen = new CoordinatorLayout(this);
+        screen.setBackgroundColor(background);
 
-        Button back = toolbarButton("‹");
-        back.setContentDescription("Voltar ao chat");
-        back.setOnClickListener(v -> finish());
-        toolbar.addView(back, new LinearLayout.LayoutParams(dp(46), dp(48)));
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(background);
+        CoordinatorLayout.LayoutParams pageParams = new CoordinatorLayout.LayoutParams(
+                CoordinatorLayout.LayoutParams.MATCH_PARENT,
+                CoordinatorLayout.LayoutParams.MATCH_PARENT);
+        screen.addView(page, pageParams);
 
-        TextView title = new TextView(this);
-        title.setText(fileName(sourcePath, entryPath));
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(16);
-        title.setSingleLine(true);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        titleParams.leftMargin = dp(8);
-        toolbar.addView(title, titleParams);
-
-        Button reload = toolbarButton("↻");
-        reload.setContentDescription("Recarregar página");
-        reload.setOnClickListener(v -> webView.reload());
-        toolbar.addView(reload, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        screen.addView(toolbar, new LinearLayout.LayoutParams(
+        MaterialToolbar toolbar = new MaterialToolbar(this);
+        toolbar.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
+        toolbar.setBackgroundColor(surface);
+        toolbar.setTitle(fileName(sourcePath, entryPath));
+        toolbar.setTitleTextColor(primaryText);
+        toolbar.setTitleTextAppearance(this,
+                com.google.android.material.R.style.TextAppearance_Material3_TitleLarge);
+        toolbar.setNavigationIcon(R.drawable.ic_mtrl_back);
+        toolbar.setNavigationIconTint(primaryText);
+        toolbar.setNavigationContentDescription("Voltar ao chat");
+        toolbar.setNavigationOnClickListener(v -> finish());
+        MaterialButton reload = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        reload.setText("Recarregar");
+        reload.setTextColor(accent);
+        reload.setIcon(ContextCompat.getDrawable(this, R.drawable.ic_mtrl_refresh));
+        reload.setIconTint(android.content.res.ColorStateList.valueOf(accent));
+        reload.setIconPadding(dp(6));
+        reload.setMinHeight(dp(38));
+        reload.setInsetTop(0);
+        reload.setInsetBottom(0);
+        reload.setOnClickListener(v -> webView.reload());
+        MaterialToolbar.LayoutParams reloadParams = new MaterialToolbar.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40), Gravity.END | Gravity.CENTER_VERTICAL);
+        reloadParams.setMarginEnd(dp(8));
+        toolbar.addView(reload, reloadParams);
+        page.addView(toolbar);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
-        progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(
-                Color.rgb(105, 88, 238)));
-        screen.addView(progressBar, new LinearLayout.LayoutParams(
+        progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        progressBar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));
+        page.addView(progressBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(3)));
 
         webView = new WebView(this);
-        screen.addView(webView, new LinearLayout.LayoutParams(
+        webView.setBackgroundColor(surface);
+        page.addView(webView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout logHeader = new LinearLayout(this);
-        logHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        logHeader.setPadding(dp(12), dp(5), dp(8), dp(5));
-        logHeader.setBackgroundColor(Color.rgb(238, 237, 245));
+        MaterialCardView logSheet = new MaterialCardView(this);
+        logSheet.setCardBackgroundColor(surface);
+        logSheet.setStrokeColor(color(R.color.chat_border));
+        logSheet.setStrokeWidth(dp(1));
+        logSheet.setRadius(dp(24));
+        logSheet.setCardElevation(dp(8));
+        CoordinatorLayout.LayoutParams sheetParams = new CoordinatorLayout.LayoutParams(
+                CoordinatorLayout.LayoutParams.MATCH_PARENT, dp(360));
+        sheetParams.gravity = Gravity.BOTTOM;
+        sheetParams.setMargins(dp(8), 0, dp(8), dp(8));
+        BottomSheetBehavior<MaterialCardView> behavior = new BottomSheetBehavior<>();
+        behavior.setPeekHeight(dp(76));
+        behavior.setHideable(false);
+        behavior.setFitToContents(true);
+        behavior.setDraggable(true);
+        sheetParams.setBehavior(behavior);
 
+        LinearLayout sheetContent = new LinearLayout(this);
+        sheetContent.setOrientation(LinearLayout.VERTICAL);
+        sheetContent.setPadding(dp(16), dp(6), dp(16), dp(8));
+        logSheet.addView(sheetContent);
+
+        View handle = new View(this);
+        GradientDrawable handleBackground = new GradientDrawable();
+        handleBackground.setColor(color(R.color.chat_text_hint));
+        handleBackground.setCornerRadius(dp(3));
+        handle.setBackground(handleBackground);
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(36), dp(5));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        handleParams.bottomMargin = dp(8);
+        sheetContent.addView(handle, handleParams);
+
+        LinearLayout logHeader = new LinearLayout(this);
+        logHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView logTitle = new TextView(this);
-        logTitle.setText("Erros de execução");
-        logTitle.setTextColor(Color.rgb(38, 39, 48));
-        logTitle.setTextSize(14);
+        logTitle.setText("Logs da página");
+        logTitle.setTextColor(primaryText);
+        logTitle.setTextSize(16);
         logTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         logHeader.addView(logTitle, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        logStatus = new TextView(this);
+        logStatus.setText("0 linhas");
+        logStatus.setTextColor(secondary);
+        logStatus.setTextSize(12);
+        logHeader.addView(logStatus);
+        logHeader.setOnClickListener(v -> toggleLogSheet());
+        sheetContent.addView(logHeader);
 
-        Button copy = toolbarButton("Copiar");
-        copy.setTextColor(Color.rgb(78, 64, 188));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        MaterialButton copy = sheetActionButton("Copiar", accent);
+        copy.setIcon(ContextCompat.getDrawable(this, R.drawable.ic_kelivo_copy));
         copy.setOnClickListener(v -> copyErrors());
-        logHeader.addView(copy, new LinearLayout.LayoutParams(dp(82), dp(42)));
-
-        Button clear = toolbarButton("Limpar");
-        clear.setTextColor(Color.rgb(78, 64, 188));
+        MaterialButton clear = sheetActionButton("Limpar", secondary);
         clear.setOnClickListener(v -> clearErrors());
-        logHeader.addView(clear, new LinearLayout.LayoutParams(dp(74), dp(42)));
-        screen.addView(logHeader, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        actions.addView(copy);
+        actions.addView(clear);
+        sheetContent.addView(actions, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
 
-        logScroll = new ScrollView(this);
+        logScroll = new NestedScrollView(this);
         logScroll.setFillViewport(true);
         logView = new TextView(this);
         logView.setText("Nenhum erro registrado.");
-        logView.setTextColor(Color.rgb(62, 63, 70));
-        logView.setTextSize(12);
+        logView.setTextColor(secondary);
+        logView.setTextSize(12.5f);
         logView.setTypeface(android.graphics.Typeface.MONOSPACE);
-        logView.setPadding(dp(12), dp(9), dp(12), dp(12));
+        logView.setPadding(dp(4), dp(8), dp(4), dp(12));
         logScroll.addView(logView);
-        screen.addView(logScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(158)));
+        sheetContent.addView(logScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        screen.addView(logSheet, sheetParams);
         setContentView(screen);
+        logSheetBehavior = behavior;
     }
 
-    private Button toolbarButton(String text) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setTextSize(14);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setPadding(dp(4), 0, dp(4), 0);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+    private MaterialButton sheetActionButton(String label, int tint) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(label);
+        button.setTextColor(tint);
+        button.setTextSize(13);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+        button.setStrokeWidth(0);
+        button.setMinHeight(dp(40));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
         return button;
+    }
+
+    private void toggleLogSheet() {
+        if (logSheetBehavior == null) return;
+        logSheetBehavior.setState(logSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED
+                ? BottomSheetBehavior.STATE_COLLAPSED : BottomSheetBehavior.STATE_EXPANDED);
+    }
+
+    private int color(int resourceId) {
+        return ContextCompat.getColor(this, resourceId);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -384,8 +457,19 @@ public final class WebPreviewActivity extends Activity {
                 errorLog.delete(0, errorLog.length() - MAX_LOG_CHARS);
             }
             logView.setText(errorLog.toString());
-            logScroll.post(() -> logScroll.fullScroll(ScrollView.FOCUS_DOWN));
+            updateLogStatus();
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
         });
+    }
+
+    private void updateLogStatus() {
+        int lines = 0;
+        for (int i = 0; i < errorLog.length(); i++) {
+            if (errorLog.charAt(i) == '\n') lines++;
+        }
+        if (logStatus != null) {
+            logStatus.setText(lines + (lines == 1 ? " linha" : " linhas"));
+        }
     }
 
     private void copyErrors() {
@@ -400,6 +484,7 @@ public final class WebPreviewActivity extends Activity {
     private void clearErrors() {
         errorLog.setLength(0);
         logView.setText("Nenhum erro registrado.");
+        updateLogStatus();
     }
 
     private static String normalizePath(String path) {
